@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+  <title>Shopbook</title>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1B5E20"/>
+  <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIlNob3Bib29rIiwKICAic2hvcnRfbmFtZSI6ICJTaG9wYm9vayIsCiAgInN0YXJ0X3VybCI6ICIuLyIsCiAgImRpc3BsYXkiOiAic3RhbmRhbG9uZSIsCiAgImJhY2tncm91bmRfY29sb3IiOiAiIzFCNUUyMCIsCiAgInRoZW1lX2NvbG9yIjogIiMxQjVFMjAiLAogICJpY29ucyI6IFsKICAgIHsKICAgICAgInNyYyI6ICJkYXRhOmltYWdlL3N2Zyt4bWw7YmFzZTY0LFBITjJaeUJtYVd4bklEMG5NU0F0YVc0aVBtWnBkSEJ2Y0Q5OSIsCiAgICAgICJzaXplcyI6ICIxOTJ4MTkyIiwKICAgICAgInR5cGUiOiAiaW1hZ2UvcG5nIgogICAgfQogIF0KfQ==" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" onerror="window.__sbScriptFail('react.js (CDN) load failed — check internet / unpkg.com access')"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" onerror="window.__sbScriptFail('react-dom.js (CDN) load failed — check internet / unpkg.com access')"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#F5F6FA}
+    #root{overscroll-behavior-y:contain}
+    #root{height:100dvh}
+    #sb-status{position:fixed;inset:0;background:#F5F6FA;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;padding:24px;font-family:-apple-system,sans-serif;z-index:99999;text-align:center}
+    #sb-error{position:fixed;inset:0;background:#fff;z-index:999999;padding:18px;overflow:auto;font-family:monospace;font-size:13px;white-space:pre-wrap;color:#B71C1C;display:none}
+  </style>
+</head>
+<body>
+<div id="root">
+  <div id="sb-status">
+    <div style="font-size:48px">🏪</div>
+    <div style="font-size:18px;font-weight:700;color:#1B5E20">Shopbook</div>
+    <div style="font-size:13px;color:#9E9E9E">Loading… (libraries downloading)</div>
+  </div>
+</div>
+<div id="sb-error"></div>
+<script>
+  // Show any error directly on screen (since phone console isn't easy to check)
+  function __showErr(msg){
+    var box = document.getElementById('sb-error');
+    box.style.display = 'block';
+    var safe = String(msg).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>');
+    box.innerHTML = '⚠️ Error:<br><br>' + safe + '<br><br>(Screenshot this and send it to get it fixed)' +
+      '<br><br><button onclick="location.reload()" style="padding:12px 24px;font-size:15px;border-radius:10px;border:none;background:#1B5E20;color:#fff;font-weight:700">🔄 Reload</button>';
+  }
+  window.__sbScriptFail = function(msg){ __showErr(msg); };
+  window.onerror = function(msg, src, line, col, err){
+    __showErr(msg + '\nFile: ' + src + '\nLine: ' + line + ':' + col + (err && err.stack ? ('\n\n' + err.stack) : ''));
+    return false;
+  };
+  window.addEventListener('unhandledrejection', function(e){
+    __showErr('Unhandled promise rejection: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+  });
+  // Timeout: if app hasn't replaced the loading screen in 10s, something failed silently
+  setTimeout(function(){
+    var s = document.getElementById('sb-status');
+    if (s && document.body.contains(s)) {
+      __showErr('Timed out after 10 seconds — React/Babel libraries did not finish loading, or the app script did not run.\nCheck your internet connection or try again.');
+    }
+  }, 10000);
+
+  // Clear any old/stale Service Worker + caches from previous test versions of this app
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function(regs){
+      regs.forEach(function(r){ r.unregister(); });
+    }).catch(function(){});
+  }
+  if (window.caches && caches.keys) {
+    caches.keys().then(function(keys){ keys.forEach(function(k){ caches.delete(k); }); }).catch(function(){});
+  }
+</script>
+<script>
+const { useState, useMemo, useEffect, useRef } = React;
+const fmt = (n) => new Intl.NumberFormat("en-LK", { minimumFractionDigits: 2 }).format(n || 0);
+const fmtDate = (d) => {
+  const parts = d.split("-");
+  return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+const today = () => (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+const uid = () => Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+const initials = (name) => name ? name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2) : "?";
+const AVATAR_COLORS = ["#1B5E20", "#0D47A1", "#880E4F", "#E65100", "#4A148C", "#006064", "#BF360C", "#1A237E", "#33691E", "#37474F"];
+const avatarColor = (name) => {
+  let h = 0;
+  for (let c of name || "") h = c.charCodeAt(0) + ((h << 5) - h);
+  return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
+};
+const isThisMonth = (d) => {
+  const parts = d.split("-");
+  const n = /* @__PURE__ */ new Date();
+  return parseInt(parts[1]) === n.getMonth() + 1 && parseInt(parts[0]) === n.getFullYear();
+};
+const isToday = (d) => d === today();
+function useBackStack(items) {
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const prevRef = useRef(items.map((it) => it.open));
+  const sig = items.map((it) => it.open ? "1" : "0").join("");
+  useEffect(() => {
+    const prev = prevRef.current;
+    items.forEach((it, idx) => {
+      if (it.open && !prev[idx]) history.pushState({ sbBack: true }, "");
+    });
+    prevRef.current = items.map((it) => it.open);
+  }, [sig]);
+  useEffect(() => {
+    const onPop = () => {
+      const top = itemsRef.current.find((it) => it.open);
+      if (top) top.close();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+}
+function useLS(key, def) {
+  const [val, setVal] = useState(() => {
+    try {
+      const s = localStorage.getItem(key);
+      return s ? JSON.parse(s) : def;
+    } catch {
+      return def;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch {
+    }
+  }, [key, val]);
+  return [val, setVal];
+}
+const SEED_CUSTOMERS = [
+  { id: 1, name: "Kamal Perera", phone: "0771234567", type: "customer", balance: 4500 },
+  { id: 2, name: "Sunil Silva", phone: "0712345678", type: "customer", balance: -2e3 },
+  { id: 3, name: "Niluka Jayasinghe", phone: "0763456789", type: "customer", balance: 8e3 },
+  { id: 4, name: "Ramesh Kumar", phone: "0754567890", type: "customer", balance: 0 }
+];
+const SEED_SUPPLIERS = [
+  {
+    id: 5,
+    name: "ABC Wholesale",
+    phone: "0112233445",
+    type: "supplier",
+    balance: 14400,
+    items: [
+      { id: "i1", name: "Rice (1kg)", unit: "kg", defaultPrice: 120 },
+      { id: "i2", name: "Sugar (1kg)", unit: "kg", defaultPrice: 180 }
+    ]
+  },
+  {
+    id: 6,
+    name: "City Distributors",
+    phone: "0113344556",
+    type: "supplier",
+    balance: 0,
+    items: [
+      { id: "i3", name: "Coconut Oil 1L", unit: "bottle", defaultPrice: 650 }
+    ]
+  }
+];
+const SEED_CREDIT_TX = [
+  { id: 1, partyId: 1, type: "gave", amount: 5e3, note: "Credit given", date: "2026-06-10" },
+  { id: 2, partyId: 1, type: "got", amount: 500, note: "Payment received", date: "2026-06-12" },
+  { id: 3, partyId: 2, type: "gave", amount: 3e3, note: "Goods on credit", date: "2026-06-11" },
+  { id: 4, partyId: 2, type: "got", amount: 1e3, note: "Partial payment", date: "2026-06-17" },
+  { id: 5, partyId: 3, type: "gave", amount: 8e3, note: "Credit", date: "2026-06-14" },
+  {
+    id: 6,
+    partyId: 5,
+    type: "supply",
+    amount: 14400,
+    note: "Stock purchase",
+    date: "2026-06-10",
+    supplyItems: [{ itemId: "i1", name: "Rice (1kg)", unit: "kg", qty: 60, priceAtTime: 120, total: 7200 }, { itemId: "i2", name: "Sugar (1kg)", unit: "kg", qty: 40, priceAtTime: 180, total: 7200 }]
+  },
+  { id: 7, partyId: 5, type: "payment", amount: 5e3, note: "Partial payment", date: "2026-06-15" }
+];
+const SEED_EMPLOYEES = [
+  { id: "e1", name: "Nimal Bandara", dailyWage: 1500, phone: "0771111111" },
+  { id: "e2", name: "Saman Kumara", dailyWage: 1200, phone: "0772222222" }
+];
+const SEED_ATTENDANCE = [
+  { id: "a1", empId: "e1", date: "2026-06-17", present: true },
+  { id: "a2", empId: "e2", date: "2026-06-17", present: true },
+  { id: "a3", empId: "e1", date: "2026-06-16", present: true },
+  { id: "a4", empId: "e2", date: "2026-06-16", present: false }
+];
+const SEED_CASH_TX = [
+  { id: 1, type: "in", amount: 15e3, note: "Customer payment - Kamal", date: "2026-06-10" },
+  { id: 2, type: "out", amount: 8500, note: "Stock purchase", date: "2026-06-11" },
+  { id: 3, type: "in", amount: 4200, note: "Daily sales", date: "2026-06-12" },
+  { id: 4, type: "out", amount: 12e3, note: "Staff salary", date: "2026-06-13", txKind: "salary", empId: "e1" },
+  { id: 5, type: "in", amount: 5e3, note: "Loan repayment", date: "2026-06-17" },
+  { id: 6, type: "out", amount: 3500, note: "Electricity bill", date: "2026-06-17" },
+  { id: 7, type: "in", amount: 8200, note: "Daily sales", date: "2026-06-16" },
+  { id: 8, type: "out", amount: 2e3, note: "Transport cost", date: "2026-06-15" }
+];
+const Avatar = ({ name, size = 42 }) => /* @__PURE__ */ React.createElement("div", { style: { width: size, height: size, borderRadius: size / 2, background: avatarColor(name), display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: size * 0.36, flexShrink: 0 } }, initials(name));
+const Card = ({ children, style = {}, onClick }) => /* @__PURE__ */ React.createElement("div", { onClick, style: { background: "#fff", borderRadius: 14, boxShadow: "0 1px 4px rgba(0,0,0,0.07)", ...style } }, children);
+const BottomSheet = ({ open, onClose, title, children }) => !open ? null : /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 300, display: "flex", alignItems: "flex-end", justifyContent: "center" }, onClick: onClose }, /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", borderRadius: "22px 22px 0 0", width: "100%", maxWidth: 480, padding: "20px 20px 44px", maxHeight: "92vh", overflowY: "auto" }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { width: 40, height: 4, background: "#E0E0E0", borderRadius: 4, margin: "0 auto 18px" } }), title && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 800, color: "#111", marginBottom: 18 } }, title), children));
+const Label = ({ children }) => /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "#757575", marginBottom: 5 } }, children);
+const Input = ({ label, ...p }) => /* @__PURE__ */ React.createElement("div", { style: { marginBottom: 14 } }, label && /* @__PURE__ */ React.createElement(Label, null, label), /* @__PURE__ */ React.createElement("input", { ...p, style: { width: "100%", padding: "12px 14px", border: "1.5px solid #E0E0E0", borderRadius: 11, fontSize: 14, color: "#111", outline: "none", boxSizing: "border-box", background: "#FAFAFA", ...p.style } }));
+const PrimaryBtn = ({ children, color = "#1B5E20", disabled, ...p }) => /* @__PURE__ */ React.createElement("button", { ...p, disabled, style: { width: "100%", padding: "14px 0", border: "none", borderRadius: 13, background: disabled ? "#E0E0E0" : `linear-gradient(135deg,${color},${color}cc)`, color: disabled ? "#9E9E9E" : "#fff", fontSize: 15, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", ...p.style } }, children);
+const OutlineBtn = ({ children, color = "#1B5E20", ...p }) => /* @__PURE__ */ React.createElement("button", { ...p, style: { width: "100%", padding: "13px 0", border: `1.5px solid ${color}`, borderRadius: 13, background: "#fff", color, fontSize: 14, fontWeight: 700, cursor: "pointer", ...p.style } }, children);
+const Confirm = ({ open, emoji = "\u26A0\uFE0F", title, msg, onOk, onCancel, okLabel = "Delete", okColor = "#E53935" }) => !open ? null : /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 } }, /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", borderRadius: 20, padding: "28px 22px", width: "100%", maxWidth: 320, textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 40, marginBottom: 10 } }, emoji), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 800, marginBottom: 8 } }, title), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "#9E9E9E", marginBottom: 24 } }, msg), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement(OutlineBtn, { color: "#9E9E9E", onClick: onCancel, style: { flex: 1 } }, "Cancel"), /* @__PURE__ */ React.createElement("button", { onClick: onOk, style: { flex: 1, padding: "13px 0", border: "none", borderRadius: 13, background: okColor, color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" } }, okLabel))));
+function useToast() {
+  const [toast, setToast] = useState(null);
+  const [timer, setTimer] = useState(null);
+  const show = (msg, color = "#1B5E20") => {
+    if (timer) clearTimeout(timer);
+    setToast({ msg, color });
+    const newTimer = setTimeout(() => setToast(null), 2500);
+    setTimer(newTimer);
+  };
+  useEffect(() => {
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [timer]);
+  return [toast, show];
+}
+const Toast = ({ toast }) => !toast ? null : /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", top: 20, left: "50%", transform: "translateX(-50%)", background: toast.color || "#1B5E20", color: "#fff", padding: "10px 22px", borderRadius: 24, zIndex: 9999, fontWeight: 700, fontSize: 14, boxShadow: "0 4px 18px rgba(0,0,0,0.2)", whiteSpace: "nowrap", pointerEvents: "none" } }, toast.msg);
+function ReportsModal({ open, onClose, cashTx }) {
+  const [reportTab, setReportTab] = useState("pl");
+  const months = useMemo(() => {
+    const map = {};
+    cashTx.forEach((t) => {
+      const key = t.date.slice(0, 7);
+      if (!map[key]) map[key] = { in: 0, out: 0 };
+      if (t.type === "in") map[key].in += t.amount;
+      else map[key].out += t.amount;
+    });
+    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => ({ month: k, in: v.in, out: v.out, net: v.in - v.out }));
+  }, [cashTx]);
+  const days = useMemo(() => {
+    const map = {};
+    cashTx.forEach((t) => {
+      if (!map[t.date]) map[t.date] = { in: 0, out: 0, txs: [] };
+      if (t.type === "in") map[t.date].in += t.amount;
+      else map[t.date].out += t.amount;
+      map[t.date].txs.push(t);
+    });
+    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0])).map(([d, v]) => ({ date: d, in: v.in, out: v.out, net: v.in - v.out, txs: v.txs }));
+  }, [cashTx]);
+  if (!open) return null;
+  return /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 400, display: "flex", alignItems: "flex-end", justifyContent: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "#F5F6FA", borderRadius: "22px 22px 0 0", width: "100%", maxWidth: 480, height: "88vh", display: "flex", flexDirection: "column" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#1B5E20,#2E7D32)", borderRadius: "22px 22px 0 0", padding: "18px 18px 0", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 17, fontWeight: 800 } }, "\u{1F4CA} Reports"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 10, padding: "6px 14px", cursor: "pointer", fontWeight: 700, fontSize: 13 } }, "\u2715 Close")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4 } }, [["pl", "P&L Report"], ["day", "Day Report"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, onClick: () => setReportTab(k), style: { flex: 1, padding: "9px 0", border: "none", borderRadius: "10px 10px 0 0", background: reportTab === k ? "#F5F6FA" : "rgba(255,255,255,0.12)", color: reportTab === k ? "#1B5E20" : "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, l)))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", padding: "14px 16px 30px" } }, reportTab === "pl" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#9E9E9E", fontWeight: 600, marginBottom: 12, letterSpacing: 1 } }, "PROFIT & LOSS BY MONTH"), months.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 32, textAlign: "center", color: "#BDBDBD" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 32 } }, "\u{1F4CA}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8 } }, "No data")) : months.map((m) => /* @__PURE__ */ React.createElement(Card, { key: m.month, style: { padding: "14px 16px", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 14 } }, (/* @__PURE__ */ new Date(m.month + "-01")).toLocaleDateString("en-GB", { month: "long", year: "numeric" })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, marginTop: 8 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#9E9E9E", fontWeight: 600 } }, "\u25B2 INCOME"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#1B5E20" } }, "LKR ", fmt(m.in))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#9E9E9E", fontWeight: 600 } }, "\u25BC EXPENSE"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#E53935" } }, "LKR ", fmt(m.out))))), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#9E9E9E", fontWeight: 600 } }, "NET PROFIT"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: m.net >= 0 ? "#1B5E20" : "#E53935", marginTop: 4 } }, m.net >= 0 ? "+" : "-", "LKR ", fmt(Math.abs(m.net))))), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12, height: 6, background: "#F5F5F5", borderRadius: 3, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: `${Math.min(100, m.in > 0 ? Math.max(0, m.net / m.in * 100) : 0)}%`, background: m.net >= 0 ? "#1B5E20" : "#E53935", borderRadius: 3 } })))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 4 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => alert("PDF Export - Coming soon!"), style: { flex: 1, background: "#FFEBEE", color: "#E53935", border: "1.5px solid #FFCDD2", borderRadius: 11, padding: "10px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4C4} PDF"), /* @__PURE__ */ React.createElement("button", { onClick: () => { const rows = [["Month","Income","Expense","Net Profit"]].concat(months.map(m=>[(new Date(m.month+"-01")).toLocaleDateString("en-GB",{month:"long",year:"numeric"}),m.in,m.out,m.net])); const csv = rows.map(r=>r.join(",")).join("\n"); const a=document.createElement("a"); a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv); a.download="shopbook_pl_report.csv"; a.click(); }, style: { flex: 1, background: "#E8F5E9", color: "#1B5E20", border: "1.5px solid #C8E6C9", borderRadius: 11, padding: "10px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4CA} CSV"))), reportTab === "day" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#9E9E9E", fontWeight: 600, marginBottom: 12, letterSpacing: 1 } }, "DAILY BREAKDOWN"), days.map((d) => /* @__PURE__ */ React.createElement(Card, { key: d.date, style: { padding: "14px 16px", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 14 } }, fmtDate(d.date)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, d.txs.length, " transactions")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 800, color: d.net >= 0 ? "#1B5E20" : "#E53935" } }, d.net >= 0 ? "+" : "-", "LKR ", fmt(Math.abs(d.net)))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "#E8F5E9", borderRadius: 8, padding: "7px 10px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#1B5E20", fontWeight: 600 } }, "\u25B2 In"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#1B5E20" } }, "LKR ", fmt(d.in))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "#FFEBEE", borderRadius: 8, padding: "7px 10px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#E53935", fontWeight: 600 } }, "\u25BC Out"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#E53935" } }, "LKR ", fmt(d.out)))), d.txs.map((t) => /* @__PURE__ */ React.createElement("div", { key: t.id, style: { display: "flex", justifyContent: "space-between", paddingTop: 8, borderTop: "1px solid #F5F5F5" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#616161", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t.note || "Transaction"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: t.type === "in" ? "#1B5E20" : "#E53935", flexShrink: 0 } }, t.type === "in" ? "+" : "-", "LKR ", fmt(t.amount)))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 4 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => alert("PDF Export - Coming soon!"), style: { flex: 1, background: "#FFEBEE", color: "#E53935", border: "1.5px solid #FFCDD2", borderRadius: 11, padding: "10px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4C4} PDF"), /* @__PURE__ */ React.createElement("button", { onClick: () => { const rows = [["Date","Note","Type","Amount"]].concat(cashTx.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(t=>[t.date, (t.note||"Transaction").replace(/,/g," "), t.type==="in"?"Income":"Expense", t.amount])); const csv = rows.map(r=>r.join(",")).join("\n"); const a=document.createElement("a"); a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv); a.download="shopbook_day_report.csv"; a.click(); }, style: { flex: 1, background: "#E8F5E9", color: "#1B5E20", border: "1.5px solid #C8E6C9", borderRadius: 11, padding: "10px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4CA} CSV"))))));
+}
+function HomeScreen({ parties, cashTx, showReports, setTab }) {
+  const thisMonthIn = cashTx.filter((t) => t.type === "in" && isThisMonth(t.date)).reduce((s, t) => s + t.amount, 0);
+  const thisMonthOut = cashTx.filter((t) => t.type === "out" && isThisMonth(t.date)).reduce((s, t) => s + t.amount, 0);
+  const netBalance = thisMonthIn - thisMonthOut;
+  const todayIn = cashTx.filter((t) => t.type === "in" && isToday(t.date)).reduce((s, t) => s + t.amount, 0);
+  const todayOut = cashTx.filter((t) => t.type === "out" && isToday(t.date)).reduce((s, t) => s + t.amount, 0);
+  const totalToCollect = parties.filter((p) => {
+    if (p.type === "customer") return p.balance > 0;
+    if (p.type === "supplier") return p.balance < 0;
+    return false;
+  }).reduce((s, p) => s + Math.abs(p.balance), 0);
+  const totalToPay = parties.filter((p) => {
+    if (p.type === "supplier") return p.balance > 0;
+    if (p.type === "customer") return p.balance < 0;
+    return false;
+  }).reduce((s, p) => s + Math.abs(p.balance), 0);
+  const recentTx = [...cashTx].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(160deg,#1B5E20 0%,#2E7D32 60%,#388E3C 100%)", padding: "20px 16px 26px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 18 } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.6)", fontSize: 11, letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 2 } }, "My Business"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 21, fontWeight: 800 } }, "Shopbook")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: showReports, style: { background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", borderRadius: 10, padding: "7px 12px", cursor: "pointer", fontWeight: 700, fontSize: 12 } }, "\u{1F4CA} Reports"), /* @__PURE__ */ React.createElement("div", { style: { width: 36, height: 36, borderRadius: 18, background: "rgba(255,255,255,0.15)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 } }, "\u{1F514}"))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 18, padding: "18px 18px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11, marginBottom: 4 } }, "This Month's Balance"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 34, fontWeight: 800, letterSpacing: -1, marginBottom: 4 } }, "LKR ", fmt(Math.abs(netBalance))), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 12, marginBottom: 16 } }, netBalance >= 0 ? "\u25B2 Positive cash flow" : "\u25BC Negative cash flow"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "\u25B2 CASH IN"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 16 } }, "LKR ", fmt(thisMonthIn))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.1)", borderRadius: 12, padding: "10px 12px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "\u25BC CASH OUT"), /* @__PURE__ */ React.createElement("div", { style: { color: "#FCA5A5", fontWeight: 800, fontSize: 16 } }, "LKR ", fmt(thisMonthOut)))))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } }, /* @__PURE__ */ React.createElement(Card, { onClick: () => setTab("credit"), style: { padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", fontWeight: 600, marginBottom: 4 } }, "TO COLLECT"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: "#E53935" } }, "LKR ", fmt(totalToCollect)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 3 } }, "from customers & suppliers \u2192")), /* @__PURE__ */ React.createElement(Card, { onClick: () => setTab("credit"), style: { padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", fontWeight: 600, marginBottom: 4 } }, "TO PAY"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 18, fontWeight: 800, color: "#1565C0" } }, "LKR ", fmt(totalToPay)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 3 } }, "to suppliers & customers \u2192"))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242", marginBottom: 10 } }, "Today's Summary"), /* @__PURE__ */ React.createElement(Card, { style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 36, height: 36, borderRadius: 10, background: "#E8F5E9", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 } }, "\u{1F4B0}"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600 } }, "Cash In"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E" } }, "Today's income"))), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 16, color: "#1B5E20" } }, "+LKR ", fmt(todayIn))), /* @__PURE__ */ React.createElement("div", { style: { height: 1, background: "#F5F5F5", marginBottom: 12 } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 36, height: 36, borderRadius: 10, background: "#FFEBEE", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 } }, "\u{1F4B8}"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600 } }, "Cash Out"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E" } }, "Today's expenses"))), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 16, color: "#E53935" } }, "-LKR ", fmt(todayOut))))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242" } }, "Recent Transactions"), /* @__PURE__ */ React.createElement("button", { onClick: () => setTab("cash"), style: { background: "none", border: "none", color: "#1B5E20", fontSize: 13, fontWeight: 700, cursor: "pointer" } }, "View All \u2192")), recentTx.map((t) => /* @__PURE__ */ React.createElement(Card, { key: t.id, style: { padding: "12px 14px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: t.type === "in" ? "#E8F5E9" : "#FFEBEE", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 } }, t.type === "in" ? "\u{1F4B0}" : "\u{1F4B8}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t.note || "Transaction"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, fmtDate(t.date))), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 14, color: t.type === "in" ? "#1B5E20" : "#E53935", flexShrink: 0 } }, t.type === "in" ? "+" : "-", "LKR ", fmt(t.amount))))), /* @__PURE__ */ React.createElement("div", { style: { height: 16 } }));
+}
+function CreditBook({ parties, setParties, creditTx, setCreditTx, cashTx, setCashTx, showToast }) {
+  const [activeTab, setActiveTab] = useState("customers");
+  const [view, setView] = useState("list");
+  const [selId, setSelId] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const scrollRef = useRef(null);
+  const handleScroll = (e) => { setShowScrollTop(e.target.scrollTop > 200); };
+  const scrollToTop = () => { if (scrollRef.current) scrollRef.current.scrollTo({ top: 0, behavior: "smooth" }); };
+  const [form, setForm] = useState({});
+  const [search, setSearch] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [remindSheet, setRemindSheet] = useState(false);
+  const [remindLang, setRemindLang] = useState("English");
+  const [itemDeleteConfirm, setItemDeleteConfirm] = useState(null);
+  const [creditTxDeleteConfirm, setCreditTxDeleteConfirm] = useState(null);
+  const deleteCreditTx = () => {
+    if (!creditTxDeleteConfirm) return;
+    const tx = creditTx.find(t => t.id === creditTxDeleteConfirm);
+    if (tx) {
+      // Reverse balance effect
+      const party = parties.find(p => p.id === tx.partyId);
+      if (party) {
+        let delta = 0;
+        const isSupplierParty = party.type === "supplier";
+        if (isSupplierParty) {
+          delta = tx.type === "payment" ? tx.amount : -tx.amount;
+        } else {
+          delta = tx.type === "gave" ? -tx.amount : tx.amount;
+        }
+        setParties(p => p.map(x => x.id === tx.partyId ? { ...x, balance: x.balance + delta } : x));
+      }
+      setCreditTx(p => p.filter(t => t.id !== creditTxDeleteConfirm));
+    }
+    setCreditTxDeleteConfirm(null);
+    showToast("Transaction deleted", "#757575");
+  };
+  useEffect(() => {
+    setView("list");
+    setSelId(null);
+  }, [activeTab]);
+  const [supplySheet, setSupplySheet] = useState(false);
+  const [supplyRows, setSupplyRows] = useState([]);
+  const [supplyDate, setSupplyDate] = useState(today());
+  const [supplyNote, setSupplyNote] = useState("");
+  const isSupplier = activeTab === "suppliers";
+  const list = parties.filter((p) => p.type === (isSupplier ? "supplier" : "customer"));
+  const filtered = list.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) || (p.phone || "").includes(search));
+  const totalToCollect = parties.filter((p) => {
+    if (p.type === "customer") return p.balance > 0;
+    if (p.type === "supplier") return p.balance < 0;
+    return false;
+  }).reduce((s, p) => s + Math.abs(p.balance), 0);
+  const totalToPay = parties.filter((p) => {
+    if (p.type === "supplier") return p.balance > 0;
+    if (p.type === "customer") return p.balance < 0;
+    return false;
+  }).reduce((s, p) => s + Math.abs(p.balance), 0);
+  const sel = parties.find((p) => p.id === selId);
+  const selTx = creditTx.filter((t) => t.partyId === selId).sort((a, b) => b.date.localeCompare(a.date));
+  const supplierTotalSupply = (supplierId) => creditTx.filter((t) => t.partyId === supplierId && t.type === "supply").reduce((s, t) => s + t.amount, 0);
+  const openSupplySheet = () => {
+    if (!sel?.items?.length) return showToast("Add items to this supplier first", "#E53935");
+    setSupplyRows(sel.items.map((it) => ({ itemId: it.id, name: it.name, unit: it.unit, qty: "", price: it.defaultPrice, total: 0 })));
+    setSupplyDate(today());
+    setSupplyNote("");
+    setSupplySheet(true);
+  };
+  const updateSupplyRow = (idx, field, val) => {
+    setSupplyRows((rows) => rows.map((r, i) => {
+      if (i !== idx) return r;
+      const updated = { ...r, [field]: val };
+      updated.total = (+updated.qty || 0) * (+updated.price || 0);
+      return updated;
+    }));
+  };
+  const supplyGrandTotal = supplyRows.reduce((s, r) => s + (+r.qty || 0) * (+r.price || 0), 0);
+  const saveSupply = () => {
+    const activeRows = supplyRows.filter((r) => +r.qty > 0);
+    if (!activeRows.length) return showToast("Enter at least one quantity", "#E53935");
+    const supplyItems = activeRows.map((r) => ({
+      itemId: r.itemId,
+      name: r.name,
+      unit: r.unit,
+      qty: +r.qty,
+      priceAtTime: +r.price,
+      total: +r.qty * +r.price
+    }));
+    const tx = {
+      id: uid(),
+      partyId: selId,
+      type: "supply",
+      amount: supplyGrandTotal,
+      note: supplyNote || "Supply received",
+      date: supplyDate,
+      supplyItems
+    };
+    setCreditTx((p) => [tx, ...p]);
+    setParties((p) => p.map((x) => {
+      if (x.id !== selId) return x;
+      const updatedItems = x.items.map((it) => {
+        const row = activeRows.find((r) => r.itemId === it.id);
+        if (row && +row.price !== it.defaultPrice) return { ...it, defaultPrice: +row.price };
+        return it;
+      });
+      return { ...x, items: updatedItems, balance: x.balance + supplyGrandTotal };
+    }));
+    showToast(`Supply recorded \u2014 LKR ${fmt(supplyGrandTotal)} \u2713`);
+    setSupplySheet(false);
+  };
+  const saveItem = () => {
+    if (!form.name?.trim()) return showToast("Enter item name", "#E53935");
+    setParties((p) => p.map((x) => {
+      if (x.id !== selId) return x;
+      const items = x.items || [];
+      if (form.editItemId) {
+        return { ...x, items: items.map((it) => it.id === form.editItemId ? { ...it, name: form.name, unit: form.unit || "piece", defaultPrice: +form.defaultPrice || 0 } : it) };
+      }
+      return { ...x, items: [...items, { id: uid(), name: form.name, unit: form.unit || "piece", defaultPrice: +form.defaultPrice || 0 }] };
+    }));
+    showToast(form.editItemId ? "Item updated \u2713" : "Item added \u2713");
+    setSheet(null);
+  };
+  const confirmDeleteItem = (itemId) => setItemDeleteConfirm(itemId);
+  const deleteItem = () => {
+    if (!itemDeleteConfirm) return;
+    setParties((p) => p.map((x) => x.id === selId ? { ...x, items: (x.items || []).filter((it) => it.id !== itemDeleteConfirm) } : x));
+    showToast("Item removed", "#757575");
+    setItemDeleteConfirm(null);
+  };
+  const saveTx = () => {
+    if (!form.amount || +form.amount <= 0) return showToast("Enter a valid amount", "#E53935");
+    const amt = +form.amount;
+    const party = parties.find((x) => x.id === selId);
+    const isSupplier = party && party.type === "supplier";
+    // Supplier: "payment" = we paid them (balance DOWN), "gave" = they gave us credit (balance UP)
+    // Customer: "got" = we received payment (balance DOWN), "gave" = we gave credit (balance UP)
+    let delta;
+    if (isSupplier) {
+      delta = form.type === "payment" ? -amt : amt; // payment reduces what we owe
+    } else {
+      delta = form.type === "gave" ? amt : -amt;
+    }
+    setCreditTx((p) => [{ id: uid(), partyId: selId, type: form.type, amount: amt, note: form.note || "", date: form.date }, ...p]);
+    setParties((p) => p.map((x) => x.id === selId ? { ...x, balance: x.balance + delta } : x));
+    // Supplier payment → auto cash out
+    if (isSupplier && form.type === "payment") {
+      const linkId = uid();
+      const outTx = { id: uid(), type: "out", amount: amt, note: form.note || `Payment to ${party.name}`, date: form.date, txKind: "supplierPayment", partyId: selId, linkId };
+      if (form.fromTodayIncome !== false) {
+        const inTx = { id: uid(), type: "in", amount: amt, note: `Income offset - Supplier (${party.name})`, date: form.date, txKind: "supplierIncomeOffset", partyId: selId, linkId, autoOffset: true };
+        setCashTx((p) => [outTx, inTx, ...p]);
+      } else {
+        setCashTx((p) => [outTx, ...p]);
+      }
+    }
+    showToast(isSupplier ? "Payment recorded \u2713" : (form.type === "gave" ? "Amount given \u2713" : "Payment recorded \u2713"));
+    setSheet(null);
+  };
+  const saveParty = () => {
+    if (!form.name?.trim()) return showToast("Enter a name", "#E53935");
+    if (sheet === "editParty") {
+      setParties((p) => p.map((x) => x.id === selId ? { ...x, name: form.name, phone: form.phone || "" } : x));
+      showToast("Updated \u2713");
+    } else {
+      setParties((p) => [...p, { id: uid(), name: form.name, phone: form.phone || "", type: isSupplier ? "supplier" : "customer", balance: 0, items: [] }]);
+      showToast(`${isSupplier ? "Supplier" : "Customer"} added \u2713`);
+    }
+    setSheet(null);
+  };
+  const delParty = () => {
+    setParties((p) => p.filter((x) => x.id !== selId));
+    setCreditTx((p) => p.filter((t) => t.partyId !== selId));
+    setView("list");
+    setSelId(null);
+    setDeleteConfirm(null);
+    showToast("Deleted", "#757575");
+  };
+  const [newItemDraft, setNewItemDraft] = useState({ name: "", unit: "piece", defaultPrice: "" });
+  const commitItemField = (itemId, field, val) => {
+    setParties((p) => p.map((x) => x.id !== selId ? x : { ...x, items: (x.items || []).map((it) => it.id === itemId ? { ...it, [field]: field === "defaultPrice" ? (+val || 0) : val } : it) }));
+  };
+  const commitNewItem = () => {
+    if (!newItemDraft.name.trim()) return;
+    setParties((p) => p.map((x) => x.id !== selId ? x : { ...x, items: [...(x.items || []), { id: uid(), name: newItemDraft.name.trim(), unit: newItemDraft.unit || "piece", defaultPrice: +newItemDraft.defaultPrice || 0 }] }));
+    setNewItemDraft({ name: "", unit: "piece", defaultPrice: "" });
+    showToast("Item added \u2713");
+  };
+  useBackStack([
+    { open: !!deleteConfirm, close: () => setDeleteConfirm(null) },
+    { open: !!itemDeleteConfirm, close: () => setItemDeleteConfirm(null) },
+    { open: !!creditTxDeleteConfirm, close: () => setCreditTxDeleteConfirm(null) },
+    { open: remindSheet, close: () => setRemindSheet(false) },
+    { open: supplySheet, close: () => setSupplySheet(false) },
+    { open: sheet !== null, close: () => setSheet(null) },
+    { open: view === "detail", close: () => { setView("list"); setSelId(null); } }
+  ]);
+  if (view === "detail" && sel) {
+    const bal = sel.balance;
+    const totalSupply = supplierTotalSupply(sel.id);
+    return /* @__PURE__ */ React.createElement("div", { ref: scrollRef, onScroll: handleScroll, style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA", position: "relative" } }, showScrollTop && /* @__PURE__ */ React.createElement("button", { onClick: scrollToTop, style: { position: "fixed", bottom: 90, right: 20, zIndex: 200, background: "#1B5E20", color: "#fff", border: "none", borderRadius: 50, width: 44, height: 44, fontSize: 20, cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,0.25)", display: "flex", alignItems: "center", justifyContent: "center" } }, "\u2191"), /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#1B5E20,#2E7D32)", padding: "14px 16px 22px" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setView("list"), style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 10, padding: "6px 14px", fontWeight: 700, cursor: "pointer", marginBottom: 14, fontSize: 13 } }, "\u2190 Back"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement(Avatar, { name: sel.name, size: 52 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 19, fontWeight: 800 } }, sel.name), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.7)", fontSize: 13 } }, sel.phone || "No phone")), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setForm({ name: sel.name, phone: sel.phone });
+      setSheet("editParty");
+    }, style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 10, padding: "8px 14px", cursor: "pointer", fontWeight: 600, fontSize: 13 } }, "Edit")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 14, padding: "14px 16px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11, marginBottom: 4 } }, sel.type === "customer" ? bal > 0 ? "Will Pay You" : "You Will Pay" : bal > 0 ? "You Will Pay" : "Will Collect"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 22 } }, "LKR ", fmt(Math.abs(bal))), bal === 0 && /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.5)", fontSize: 11, marginTop: 4 } }, "Settled")), sel.type === "supplier" && /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 14, padding: "14px 16px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11, marginBottom: 4 } }, "Total Supplied"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 22 } }, "LKR ", fmt(totalSupply))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, padding: "14px 16px" } }, sel.type === "supplier" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: openSupplySheet, style: { flex: 2, background: "#1B5E20", color: "#fff", border: "none", borderRadius: 13, padding: "13px 0", fontWeight: 800, fontSize: 15, cursor: "pointer" } }, "\u{1F4E6} Record Supply"), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setForm({ type: "payment", amount: "", note: "", date: today() });
+      setSheet("tx");
+    }, style: { flex: 1, background: "#1565C0", color: "#fff", border: "none", borderRadius: 13, padding: "13px 0", fontWeight: 800, fontSize: 14, cursor: "pointer" } }, "\u{1F4B0} Payment")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setForm({ type: "gave", amount: "", note: "", date: today() });
+      setSheet("tx");
+    }, style: { flex: 1, background: "#E53935", color: "#fff", border: "none", borderRadius: 13, padding: "13px 0", fontWeight: 800, fontSize: 15, cursor: "pointer" } }, "\u{1F4B8} You Gave"), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setForm({ type: "got", amount: "", note: "", date: today() });
+      setSheet("tx");
+    }, style: { flex: 1, background: "#1B5E20", color: "#fff", border: "none", borderRadius: 13, padding: "13px 0", fontWeight: 800, fontSize: 15, cursor: "pointer" } }, "\u{1F4B0} You Got"))), sel.type === "customer" && sel.balance > 0 && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px 14px" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setRemindSheet(true), style: { width: "100%", background: "#E3F2FD", color: "#1565C0", border: "1.5px solid #BBDEFB", borderRadius: 13, padding: "12px 0", fontWeight: 700, fontSize: 14, cursor: "pointer" } }, "\u{1F514} Send Payment Reminder")), sel.type === "supplier" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242" } }, "Items & Services")), /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", borderRadius: 13, border: "1px solid #EEEEEE", overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "#FAFAFA", borderBottom: "1.5px solid #EEEEEE", padding: "7px 10px", gap: 6 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 2, fontSize: 10, fontWeight: 700, color: "#9E9E9E", letterSpacing: 0.5 } }, "ITEM"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, fontSize: 10, fontWeight: 700, color: "#9E9E9E", letterSpacing: 0.5 } }, "UNIT"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, fontSize: 10, fontWeight: 700, color: "#9E9E9E", letterSpacing: 0.5, textAlign: "right" } }, "PRICE"), /* @__PURE__ */ React.createElement("div", { style: { width: 24 } })), (sel.items || []).map((it) => /* @__PURE__ */ React.createElement("div", { key: it.id, style: { display: "flex", alignItems: "center", gap: 6, padding: "2px 10px", borderBottom: "1px solid #F5F5F5" } }, /* @__PURE__ */ React.createElement("input", { defaultValue: it.name, onBlur: (e) => commitItemField(it.id, "name", e.target.value), style: { flex: 2, minWidth: 0, border: "none", background: "transparent", fontSize: 13, fontWeight: 600, padding: "8px 4px", outline: "none" } }), /* @__PURE__ */ React.createElement("select", { defaultValue: it.unit, onChange: (e) => commitItemField(it.id, "unit", e.target.value), style: { flex: 1, border: "none", background: "transparent", fontSize: 12, color: "#616161", outline: "none" } }, ["piece", "kg", "g", "l", "ml", "packet", "box", "bottle", "service"].map((u) => /* @__PURE__ */ React.createElement("option", { key: u, value: u }, u))), /* @__PURE__ */ React.createElement("input", { type: "number", defaultValue: it.defaultPrice, onBlur: (e) => commitItemField(it.id, "defaultPrice", e.target.value), style: { flex: 1, minWidth: 0, border: "none", background: "transparent", fontSize: 13, fontWeight: 700, textAlign: "right", padding: "8px 4px", outline: "none", color: "#1B5E20" } }), /* @__PURE__ */ React.createElement("button", { onClick: () => confirmDeleteItem(it.id), style: { width: 24, height: 24, border: "none", background: "transparent", color: "#BDBDBD", fontSize: 14, cursor: "pointer", flexShrink: 0 } }, "\u2715"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "2px 10px" } }, /* @__PURE__ */ React.createElement("input", { placeholder: "+ Add item", value: newItemDraft.name, onChange: (e) => setNewItemDraft((d) => ({ ...d, name: e.target.value })), onBlur: commitNewItem, onKeyDown: (e) => { if (e.key === "Enter") e.target.blur(); }, style: { flex: 2, minWidth: 0, border: "none", background: "transparent", fontSize: 13, fontWeight: 600, padding: "8px 4px", outline: "none", color: "#1B5E20" } }), /* @__PURE__ */ React.createElement("select", { value: newItemDraft.unit, onChange: (e) => setNewItemDraft((d) => ({ ...d, unit: e.target.value })), style: { flex: 1, border: "none", background: "transparent", fontSize: 12, color: "#9E9E9E", outline: "none" } }, ["piece", "kg", "g", "l", "ml", "packet", "box", "bottle", "service"].map((u) => /* @__PURE__ */ React.createElement("option", { key: u, value: u }, u))), /* @__PURE__ */ React.createElement("input", { type: "number", placeholder: "0", value: newItemDraft.defaultPrice, onChange: (e) => setNewItemDraft((d) => ({ ...d, defaultPrice: e.target.value })), onBlur: commitNewItem, style: { flex: 1, minWidth: 0, border: "none", background: "transparent", fontSize: 13, fontWeight: 700, textAlign: "right", padding: "8px 4px", outline: "none", color: "#9E9E9E" } }), /* @__PURE__ */ React.createElement("div", { style: { width: 24 } }))), (!sel.items || sel.items.length === 0) && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#BDBDBD", textAlign: "center", padding: "8px 0 2px" } }, "Type item name above to add \u2191")), /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242", marginBottom: 10 } }, "Transaction History"), selTx.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 32, textAlign: "center", color: "#BDBDBD" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 32 } }, "\u{1F4CB}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 14 } }, "No transactions yet")) : selTx.map((tx) => {
+      const isSupplyTx = tx.type === "supply";
+      const isPaymentTx = tx.type === "payment";
+      let sign = "";
+      let color = "#1B5E20";
+      if (isSupplyTx) {
+        // Supply received: we OWE more (balance up = bad for us = red)
+        sign = "+";
+        color = "#E53935";
+      } else if (sel.type === "customer") {
+        sign = tx.type === "got" ? "+" : "-";
+        color = tx.type === "got" ? "#1B5E20" : "#E53935";
+      } else {
+        // Supplier: payment = we paid (good, balance down = green), gave = supplier gave credit (balance up = red)
+        sign = isPaymentTx ? "-" : "+";
+        color = isPaymentTx ? "#1B5E20" : "#E53935";
+      }
+      return /* @__PURE__ */ React.createElement(Card, { key: tx.id, style: { padding: "13px 15px", marginBottom: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: isSupplyTx ? "#E8F5E9" : tx.type === "gave" ? "#FFEBEE" : "#E3F2FD", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 } }, isSupplyTx ? "\u{1F4E6}" : isPaymentTx ? "\u{1F4B0}" : tx.type === "gave" ? "\u{1F4B8}" : "\u{1F4B0}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 13 } }, tx.note || (isSupplyTx ? "Supply received" : isPaymentTx ? "Payment made" : tx.type === "gave" ? "Gave" : "Payment")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 2 } }, fmtDate(tx.date))), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color } }, sign, "LKR ", fmt(tx.amount))), isSupplyTx && tx.supplyItems && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, paddingTop: 10, borderTop: "1px solid #F5F5F5" } }, tx.supplyItems.map((it) => /* @__PURE__ */ React.createElement("div", { key: `${tx.id}-${it.itemId}`, style: { display: "flex", justifyContent: "space-between", fontSize: 12, color: "#616161", marginBottom: 4 } }, /* @__PURE__ */ React.createElement("span", null, it.name, " \xD7 ", it.qty, " ", it.unit, " @ LKR ", fmt(it.priceAtTime)), /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 700, color: "#1B5E20" } }, "LKR ", fmt(it.total))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", marginTop: 8 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setCreditTxDeleteConfirm(tx.id), style: { background: "none", border: "none", color: "#BDBDBD", fontSize: 12, cursor: "pointer", padding: "2px 6px" } }, "\u{1F5D1} Delete")));
+    })), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement(OutlineBtn, { color: "#E53935", onClick: () => setDeleteConfirm(selId) }, "Delete ", sel.type === "customer" ? "Customer" : "Supplier")), /* @__PURE__ */ React.createElement(BottomSheet, { open: supplySheet, onClose: () => setSupplySheet(false), title: "\u{1F4E6} Record Supply" }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#9E9E9E", marginBottom: 14 } }, "Enter quantities received. Override price if changed \u2014 new price becomes default for future entries."), supplyRows.map((row, idx) => /* @__PURE__ */ React.createElement("div", { key: row.itemId, style: { background: "#F9F9F9", borderRadius: 13, padding: "12px 14px", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 14, marginBottom: 8 } }, row.name), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement(Label, null, "Qty (", row.unit, ")"), /* @__PURE__ */ React.createElement("input", { type: "number", placeholder: "0", value: row.qty, onChange: (e) => updateSupplyRow(idx, "qty", e.target.value), style: { width: "100%", padding: "10px 12px", border: "1.5px solid #E0E0E0", borderRadius: 10, fontSize: 16, fontWeight: 700, outline: "none", boxSizing: "border-box", background: "#fff" } })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement(Label, null, "Price / ", row.unit, " (LKR)"), /* @__PURE__ */ React.createElement("input", { type: "number", value: row.price, onChange: (e) => updateSupplyRow(idx, "price", e.target.value), style: { width: "100%", padding: "10px 12px", border: "1.5px solid #E0E0E0", borderRadius: 10, fontSize: 15, outline: "none", boxSizing: "border-box", background: "#fff" } }))), +row.qty > 0 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, background: "#E8F5E9", borderRadius: 9, padding: "8px 12px", display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#1B5E20", fontWeight: 600 } }, "Subtotal"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 15, fontWeight: 800, color: "#1B5E20" } }, "LKR ", fmt(+row.qty * +row.price))))), supplyGrandTotal > 0 && /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#1B5E20,#2E7D32)", borderRadius: 13, padding: "14px 16px", marginBottom: 14, display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { color: "rgba(255,255,255,0.8)", fontWeight: 700, fontSize: 14 } }, "Grand Total"), /* @__PURE__ */ React.createElement("span", { style: { color: "#fff", fontWeight: 800, fontSize: 20 } }, "LKR ", fmt(supplyGrandTotal))), /* @__PURE__ */ React.createElement(Input, { label: "Note (optional)", placeholder: "e.g. June stock", value: supplyNote, onChange: (e) => setSupplyNote(e.target.value) }), /* @__PURE__ */ React.createElement(Input, { label: "Date", type: "date", value: supplyDate, onChange: (e) => setSupplyDate(e.target.value) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: saveSupply, disabled: supplyGrandTotal === 0 }, "Save Supply Entry")), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "addItem", onClose: () => setSheet(null), title: form.editItemId ? "Edit Item" : "Add Item" }, /* @__PURE__ */ React.createElement(Input, { label: "Item / Service Name *", placeholder: "e.g. Rice 1kg", value: form.name || "", onChange: (e) => setForm((f) => ({ ...f, name: e.target.value })) }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement(Label, null, "Unit"), /* @__PURE__ */ React.createElement("select", { value: form.unit || "piece", onChange: (e) => setForm((f) => ({ ...f, unit: e.target.value })), style: { width: "100%", padding: "12px 10px", border: "1.5px solid #E0E0E0", borderRadius: 11, fontSize: 14, background: "#FAFAFA", marginBottom: 14 } }, ["piece", "kg", "g", "l", "ml", "packet", "box", "bottle", "service"].map((u) => /* @__PURE__ */ React.createElement("option", { key: u }, u)))), /* @__PURE__ */ React.createElement("div", { style: { flex: 2 } }, /* @__PURE__ */ React.createElement(Input, { label: "Default Price (LKR)", type: "number", placeholder: "0.00", value: form.defaultPrice || "", onChange: (e) => setForm((f) => ({ ...f, defaultPrice: e.target.value })) }))), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: saveItem }, form.editItemId ? "Update Item" : "Add Item")), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "tx", onClose: () => setSheet(null), title: form.type === "payment" ? "Pay Supplier" : form.type === "gave" ? "Amount Given" : "Payment Recorded" }, /* @__PURE__ */ React.createElement(Input, { label: "Amount (LKR)", type: "number", placeholder: "0.00", value: form.amount || "", onChange: (e) => setForm((f) => ({ ...f, amount: e.target.value })), style: { fontSize: 22, fontWeight: 700 } }), /* @__PURE__ */ React.createElement(Input, { label: "Note (optional)", placeholder: "Add a note...", value: form.note || "", onChange: (e) => setForm((f) => ({ ...f, note: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Date", type: "date", value: form.date || today(), onChange: (e) => setForm((f) => ({ ...f, date: e.target.value })) }), isSupplier && form.type === "payment" && /* @__PURE__ */ React.createElement("div", { onClick: () => setForm((f) => ({ ...f, fromTodayIncome: f.fromTodayIncome === false ? true : false })), style: { display: "flex", alignItems: "flex-start", gap: 10, background: "#F5F6FA", borderRadius: 12, padding: "12px 14px", marginBottom: 16, cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 22, height: 22, borderRadius: 6, border: "2px solid " + (form.fromTodayIncome !== false ? "#1565C0" : "#BDBDBD"), background: form.fromTodayIncome !== false ? "#1565C0" : "#fff", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13, marginTop: 1 } }, form.fromTodayIncome !== false ? "\u2713" : ""), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600 } }, "අදාළ ආදායමින්ම ගෙවනවද?"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 2 } }, "Cash In කරලා නැති සල්ලි වලින් ගෙවනවා නම් මේක Tick කරන්න (balance එක වෙනස් වෙන්නේ නැහැ). කලින් Cash In කරපු සල්ලි වලින් ගෙවනවා නම් Uncheck කරන්න (balance එක අඩු වෙනවා)."))), /* @__PURE__ */ React.createElement(PrimaryBtn, { color: form.type === "gave" ? "#E53935" : "#1565C0", onClick: saveTx }, "Save")), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "editParty", onClose: () => setSheet(null), title: `Edit ${sel.type === "customer" ? "Customer" : "Supplier"}` }, /* @__PURE__ */ React.createElement(Input, { label: "Name", value: form.name || "", onChange: (e) => setForm((f) => ({ ...f, name: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Phone", type: "tel", value: form.phone || "", onChange: (e) => setForm((f) => ({ ...f, phone: e.target.value })) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: saveParty }, "Update")), /* @__PURE__ */ React.createElement(BottomSheet, { open: remindSheet, onClose: () => setRemindSheet(false), title: "Send Payment Reminder" }, /* @__PURE__ */ React.createElement("div", { style: { background: "#F5F5F5", borderRadius: 14, padding: "14px 16px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 15 } }, sel.name), /* @__PURE__ */ React.createElement("div", { style: { color: "#E53935", fontWeight: 800, fontSize: 18, marginTop: 4 } }, "LKR ", fmt(sel.balance))), /* @__PURE__ */ React.createElement(Label, null, "Language"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 14 } }, ["English", "\u0DC3\u0DD2\u0D82\u0DC4\u0DBD", "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD"].map((lang) => /* @__PURE__ */ React.createElement("button", { key: lang, onClick: () => setRemindLang(lang), style: { flex: 1, padding: "10px 0", border: "1.5px solid", borderColor: remindLang === lang ? "#1B5E20" : "#E0E0E0", borderRadius: 11, background: remindLang === lang ? "#E8F5E9" : "#fff", color: remindLang === lang ? "#1B5E20" : "#616161", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, lang))), /* @__PURE__ */ React.createElement("div", { style: { background: "#F9F9F9", borderRadius: 12, padding: "12px 14px", marginBottom: 16, fontSize: 13, color: "#424242", lineHeight: 1.6 } }, remindLang === "English" && `Hi ${sel.name}, you have an outstanding balance of LKR ${fmt(sel.balance)}. Please settle at your earliest convenience. Thank you!`, remindLang === "\u0DC3\u0DD2\u0D82\u0DC4\u0DBD" && `${sel.name} \u0DB8\u0DC4\u0DAD\u0DCF\u0DA7, \u0D94\u0DB6 LKR ${fmt(sel.balance)} \u0D9A \u0DAB\u0DBA \u0DC1\u0DDA\u0DC2\u0DBA\u0D9A\u0DCA \u0D87\u0DAD. \u0D9A\u0DBB\u0DD4\u0DAB\u0DCF\u0D9A\u0DBB \u0D9C\u0DD9\u0DC0\u0DB1\u0DCA\u0DB1. \u0DC3\u0DCA\u0DAD\u0DD6\u0DAD\u0DD2\u0DBA\u0DD2!`, remindLang === "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD" && `${sel.name} \u0B85\u0BB5\u0BB0\u0BCD\u0B95\u0BB3\u0BC7, LKR ${fmt(sel.balance)} \u0BA8\u0BBF\u0BB2\u0BC1\u0BB5\u0BC8 \u0B89\u0BB3\u0BCD\u0BB3\u0BA4\u0BC1. \u0BB5\u0BBF\u0BB0\u0BC8\u0BB5\u0BBF\u0BB2\u0BCD \u0BA4\u0BC0\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BB5\u0BC1\u0BAE\u0BCD. \u0BA8\u0BA9\u0BCD\u0BB1\u0BBF!`), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement(PrimaryBtn, { color: "#25D366", onClick: () => {
+      const rawPhone = sel.phone ? sel.phone.replace(/\s+/g, "") : "";
+      const waPhone = rawPhone.startsWith("0") ? "94" + rawPhone.slice(1) : rawPhone;
+      const msg = remindLang === "\u0DC3\u0DD2\u0D82\u0DC4\u0DBD"
+        ? sel.name + " \u0DB8\u0DC4\u0DAD\u0DCF\u0DA7, \u0D94\u0DB6 LKR " + fmt(sel.balance) + " \u0D9A \u0DAB\u0DBA \u0DC1\u0DDD\u0DC2\u0DBA\u0D9A\u0DCA \u0D87\u0DAD. \u0D9A\u0DBB\u0DD4\u0DAB\u0DCF\u0D9A\u0DBB \u0D9C\u0DD9\u0DC0\u0DB1\u0DCA\u0DB1. \u0DC3\u0DCA\u0DAD\u0DD6\u0DAD\u0DD2\u0DBA\u0DD2!"
+        : remindLang === "\u0BA4\u0BAE\u0BBF\u0BB4\u0BCD"
+        ? sel.name + " \u0B85\u0BB5\u0BB0\u0BCD\u0B95\u0BB3\u0BC7, LKR " + fmt(sel.balance) + " \u0BA8\u0BBF\u0BB2\u0BC1\u0BB5\u0BC8 \u0B89\u0BB3\u0BCD\u0BB3\u0BA4\u0BC1. \u0BB5\u0BBF\u0BB0\u0BC8\u0BB5\u0BBF\u0BB2\u0BCD \u0BA4\u0BC0\u0BB0\u0BCD\u0B95\u0BCD\u0B95\u0BB5\u0BC1\u0BAE\u0BCD. \u0BA8\u0BA9\u0BCD\u0BB1\u0BBF!"
+        : "Hi " + sel.name + ", you have an outstanding balance of LKR " + fmt(sel.balance) + ". Please settle at your earliest convenience. Thank you!";
+      const url = waPhone ? "https://wa.me/" + waPhone + "?text=" + encodeURIComponent(msg) : "https://wa.me/?text=" + encodeURIComponent(msg);
+      window.open(url, "_blank");
+      setRemindSheet(false);
+    } }, "\u{1F4F1} WhatsApp"), /* @__PURE__ */ React.createElement(PrimaryBtn, { color: "#1565C0", onClick: () => {
+      const rawPhone = sel.phone ? sel.phone.replace(/\s+/g, "") : "";
+      const msg = remindLang === "\u0DC3\u0DD2\u0D82\u0DC4\u0DBD"
+        ? sel.name + " \u0DB8\u0DC4\u0DAD\u0DCF\u0DA7, \u0D94\u0DB6 LKR " + fmt(sel.balance) + " \u0D9A \u0DAB\u0DBA \u0DC1\u0DDD\u0DC2\u0DBA\u0D9A\u0DCA \u0D87\u0DAD. \u0D9A\u0DBB\u0DD4\u0DAB\u0DCF\u0D9A\u0DBB \u0D9C\u0DD9\u0DC0\u0DB1\u0DCA\u0DB1."
+        : "Hi " + sel.name + ", your outstanding balance is LKR " + fmt(sel.balance) + ". Please settle soon.";
+      window.open("sms:" + rawPhone + "?body=" + encodeURIComponent(msg), "_blank");
+      setRemindSheet(false);
+    } }, "\u{1F4AC} SMS"))), /* @__PURE__ */ React.createElement(Confirm, { open: deleteConfirm === selId, title: "Delete?", msg: "All transactions will also be deleted.", onOk: delParty, onCancel: () => setDeleteConfirm(null) }), /* @__PURE__ */ React.createElement(Confirm, { open: !!itemDeleteConfirm, title: "Delete Item?", msg: "This will remove the item from this supplier.", onOk: deleteItem, onCancel: () => setItemDeleteConfirm(null), okLabel: "Delete Item" }), /* @__PURE__ */ React.createElement(Confirm, { open: !!creditTxDeleteConfirm, title: "Delete Transaction?", msg: "Balance will be reversed automatically.", onOk: deleteCreditTx, onCancel: () => setCreditTxDeleteConfirm(null) }));
+  }
+  return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#1B5E20,#2E7D32)", padding: "16px 16px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "13px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11, marginBottom: 3 } }, "TO COLLECT"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 18 } }, "LKR ", fmt(totalToCollect)), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.45)", fontSize: 10, marginTop: 2 } }, "from customers & suppliers")), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "13px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11, marginBottom: 3 } }, "TO PAY"), /* @__PURE__ */ React.createElement("div", { style: { color: "#FCA5A5", fontWeight: 800, fontSize: 18 } }, "LKR ", fmt(totalToPay)), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.45)", fontSize: 10, marginTop: 2 } }, "to suppliers & customers")))), /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", display: "flex", borderBottom: "1px solid #F0F0F0" } }, [["customers", "Customers"], ["suppliers", "Suppliers"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, onClick: () => setActiveTab(k), style: { flex: 1, padding: "12px 0", border: "none", background: "none", fontWeight: activeTab === k ? 700 : 500, color: activeTab === k ? "#1B5E20" : "#9E9E9E", fontSize: 14, cursor: "pointer", borderBottom: activeTab === k ? "2.5px solid #1B5E20" : "2.5px solid transparent" } }, l))), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px 6px", display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", alignItems: "center", background: "#F5F5F5", borderRadius: 11, padding: "9px 13px", gap: 8 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "#9E9E9E" } }, "\u{1F50D}"), /* @__PURE__ */ React.createElement("input", { value: search, onChange: (e) => setSearch(e.target.value), placeholder: `Search ${isSupplier ? "suppliers" : "customers"}...`, style: { border: "none", background: "none", outline: "none", fontSize: 14, flex: 1 } })), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setForm({ name: "", phone: "" });
+    setSheet("addParty");
+  }, style: { background: "#1B5E20", color: "#fff", border: "none", borderRadius: 11, width: 42, height: 42, fontSize: 22, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 } }, "+")), /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 16px" } }, filtered.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 40, textAlign: "center", color: "#BDBDBD", marginTop: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 40 } }, "\u{1F464}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8 } }, "No ", isSupplier ? "suppliers" : "customers", " yet")) : filtered.map((p) => {
+    const bal = p.balance;
+    const totalSup = p.type === "supplier" ? supplierTotalSupply(p.id) : 0;
+    const owes = p.type === "customer" && bal > 0 || p.type === "supplier" && bal > 0;
+    return /* @__PURE__ */ React.createElement(Card, { key: p.id, onClick: () => {
+      setSelId(p.id);
+      setView("detail");
+    }, style: { padding: "13px 15px", marginBottom: 10, display: "flex", alignItems: "center", gap: 13, cursor: "pointer" } }, /* @__PURE__ */ React.createElement(Avatar, { name: p.name }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 15 } }, p.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#9E9E9E", marginTop: 2 } }, p.phone || "No phone"), p.type === "supplier" && totalSup > 0 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#1B5E20", fontWeight: 600, marginTop: 3 } }, "Total supplied: LKR ", fmt(totalSup))), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right" } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: bal === 0 ? "#9E9E9E" : owes ? "#E53935" : "#1B5E20" } }, "LKR ", fmt(Math.abs(bal))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: bal === 0 ? "#9E9E9E" : owes ? "#E53935" : "#1B5E20", marginTop: 2 } }, bal === 0 ? "Settled" : owes ? "Will Pay" : "Will Collect")));
+  })), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "addParty", onClose: () => setSheet(null), title: `Add ${isSupplier ? "Supplier" : "Customer"}` }, /* @__PURE__ */ React.createElement(Input, { label: "Name *", placeholder: "Full name", value: form.name || "", onChange: (e) => setForm((f) => ({ ...f, name: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Phone Number", type: "tel", placeholder: "07X XXX XXXX", value: form.phone || "", onChange: (e) => setForm((f) => ({ ...f, phone: e.target.value })) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: saveParty }, "Add ", isSupplier ? "Supplier" : "Customer")));
+}
+function CashBook({ cashTx, setCashTx, openingBalance, setOpeningBalance, showToast, showReports }) {
+  const [filter, setFilter] = useState("this_month");
+  const [sheet, setSheet] = useState(false);
+  const [form, setForm] = useState({});
+  const [editId, setEditId] = useState(null);
+  const [search, setSearch] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [obSheet, setObSheet] = useState(false);
+  const [obInput, setObInput] = useState(String(openingBalance));
+  const txFiltered = cashTx.filter((t) => {
+    if (filter === "today" && !isToday(t.date)) return false;
+    if (filter === "this_month" && !isThisMonth(t.date)) return false;
+    if (search && !(t.note || "").toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  }).sort((a, b) => b.date.localeCompare(a.date));
+  const cashIn = txFiltered.filter((t) => t.type === "in").reduce((s, t) => s + t.amount, 0);
+  const cashOut = txFiltered.filter((t) => t.type === "out").reduce((s, t) => s + t.amount, 0);
+  const netBalance = cashIn - cashOut;
+  const allCashIn = cashTx.filter((t) => t.type === "in").reduce((s, t) => s + t.amount, 0);
+  const allCashOut = cashTx.filter((t) => t.type === "out").reduce((s, t) => s + t.amount, 0);
+  const finalBalance = openingBalance + (allCashIn - allCashOut);
+  const save = () => {
+    if (!form.amount || +form.amount <= 0) return showToast("Enter a valid amount", "#E53935");
+    if (editId) {
+      const existing = cashTx.find((t) => t.id === editId);
+      const updated = {
+        ...existing,
+        type: form.type,
+        amount: +form.amount,
+        note: form.note,
+        date: form.date
+      };
+      if (existing.type !== form.type) {
+        delete updated.txKind;
+        delete updated.empId;
+        delete updated.attendanceDate;
+      }
+      setCashTx((p) => p.map((t) => t.id === editId ? updated : t));
+      showToast("Updated \u2713");
+    } else {
+      setCashTx((p) => [{ id: uid(), ...form, amount: +form.amount }, ...p]);
+      showToast(form.type === "in" ? "Cash In \u2713" : "Cash Out \u2713");
+    }
+    setSheet(false);
+  };
+  const del = () => {
+    setCashTx((p) => p.filter((t) => t.id !== deleteConfirm));
+    setDeleteConfirm(null);
+    showToast("Deleted", "#757575");
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#1565C0,#1976D2)", padding: "16px 16px 18px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "rgba(255,255,255,0.15)", borderRadius: 12, padding: 3, marginBottom: 14, gap: 3 } }, [["today", "Today"], ["this_month", "This Month"], ["all", "All Time"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, onClick: () => setFilter(k), style: { flex: 1, padding: "8px 0", border: "none", borderRadius: 9, background: filter === k ? "#fff" : "none", color: filter === k ? "#1565C0" : "rgba(255,255,255,0.7)", fontWeight: 700, fontSize: 12, cursor: "pointer" } }, l))), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "\u25B2 CASH IN"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 17 } }, "LKR ", fmt(cashIn))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "\u25BC CASH OUT"), /* @__PURE__ */ React.createElement("div", { style: { color: "#FCA5A5", fontWeight: 800, fontSize: 17 } }, "LKR ", fmt(cashOut))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "NET BALANCE"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 17 } }, "LKR ", fmt(netBalance))), /* @__PURE__ */ React.createElement("div", { onClick: () => {
+    setObInput(String(openingBalance));
+    setObSheet(true);
+  }, style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 10, marginBottom: 3 } }, "OPENING BAL. \u270F\uFE0F"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 17 } }, "LKR ", fmt(openingBalance)))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.18)", borderRadius: 13, padding: "13px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "TOTAL BALANCE (All Time)"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 22 } }, "LKR ", fmt(finalBalance))), /* @__PURE__ */ React.createElement("button", { onClick: showReports, style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 11, padding: "9px 14px", fontWeight: 700, cursor: "pointer", fontSize: 13 } }, "\u{1F4CA} Reports"))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, padding: "12px 16px 6px" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => alert("PDF Export - Coming soon!"), style: { flex: 1, background: "#FFEBEE", color: "#E53935", border: "1.5px solid #FFCDD2", borderRadius: 11, padding: "9px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4C4} PDF"), /* @__PURE__ */ React.createElement("button", { onClick: () => { const rows=[["Date","Note","Type","Amount"]].concat(txFiltered.map(t=>[t.date,(t.note||"Transaction").replace(/,/g," "),t.type==="in"?"Income":"Expense",t.amount])); const csv=rows.map(r=>r.join(",")).join("\n"); const a=document.createElement("a"); a.href="data:text/csv;charset=utf-8,"+encodeURIComponent(csv); a.download="shopbook_cashbook.csv"; a.click(); }, style: { flex: 1, background: "#E8F5E9", color: "#1B5E20", border: "1.5px solid #C8E6C9", borderRadius: 11, padding: "9px 0", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "\u{1F4CA} CSV")), /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 16px 8px", display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", alignItems: "center", background: "#F5F5F5", borderRadius: 11, padding: "9px 13px", gap: 8 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "#9E9E9E" } }, "\u{1F50D}"), /* @__PURE__ */ React.createElement("input", { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Search transactions...", style: { border: "none", background: "none", outline: "none", fontSize: 14, flex: 1 } })), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setEditId(null);
+    setForm({ type: "in", amount: "", note: "", date: today() });
+    setSheet(true);
+  }, style: { background: "#1B5E20", color: "#fff", border: "none", borderRadius: 11, padding: "0 12px", cursor: "pointer", fontWeight: 700, fontSize: 12 } }, "+In"), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setEditId(null);
+    setForm({ type: "out", amount: "", note: "", date: today() });
+    setSheet(true);
+  }, style: { background: "#E53935", color: "#fff", border: "none", borderRadius: 11, padding: "0 12px", cursor: "pointer", fontWeight: 700, fontSize: 12 } }, "+Out")), /* @__PURE__ */ React.createElement("div", { style: { padding: "0 16px" } }, txFiltered.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 40, textAlign: "center", color: "#BDBDBD", marginTop: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 36 } }, "\u{1F4B3}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8 } }, "No transactions")) : txFiltered.map((t, i) => {
+    const prev = txFiltered[i - 1];
+    const showDate = !prev || prev.date !== t.date;
+    const isAuto = t.txKind === "salary" || t.txKind === "supplierPayment" || t.txKind === "salaryIncomeOffset" || t.txKind === "supplierIncomeOffset";
+    return /* @__PURE__ */ React.createElement("div", { key: t.id }, showDate && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", fontWeight: 600, letterSpacing: 1, marginTop: i > 0 ? 14 : 10, marginBottom: 6, textTransform: "uppercase" } }, fmtDate(t.date)), /* @__PURE__ */ React.createElement(Card, { onClick: () => {
+      if (isAuto) return;
+      setEditId(t.id);
+      setForm({ type: t.type, amount: String(t.amount), note: t.note, date: t.date });
+      setSheet(true);
+    }, style: { padding: "12px 14px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12, cursor: isAuto ? "default" : "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: t.type === "in" ? "#E8F5E9" : "#FFEBEE", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 } }, t.txKind === "salary" ? "\u{1F477}" : t.txKind === "supplierPayment" ? "\u{1F4E6}" : t.txKind === "salaryIncomeOffset" ? "\u{1F477}" : t.txKind === "supplierIncomeOffset" ? "\u{1F4E6}" : t.type === "in" ? "\u{1F4B0}" : "\u{1F4B8}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, t.note || "Transaction"), isAuto && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: "#BDBDBD", marginTop: 2 } }, t.txKind === "salary" ? "Auto \u2022 Salary" : t.txKind === "supplierPayment" ? "Auto \u2022 Supplier Payment" : t.txKind === "salaryIncomeOffset" ? "Auto \u2022 Income Offset (Salary)" : "Auto \u2022 Income Offset (Supplier)")), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right", flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 14, color: t.type === "in" ? "#1B5E20" : "#E53935" } }, t.type === "in" ? "+" : "-", "LKR ", fmt(t.amount)), !isAuto && /* @__PURE__ */ React.createElement("button", { onClick: (e) => {
+      e.stopPropagation();
+      setDeleteConfirm(t.id);
+    }, style: { background: "none", border: "none", color: "#BDBDBD", fontSize: 13, cursor: "pointer", padding: 0 } }, "\u{1F5D1}"))));
+  })), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet, onClose: () => setSheet(false), title: editId ? "Edit Transaction" : "New Transaction" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "#F5F5F5", borderRadius: 12, padding: 4, marginBottom: 16, gap: 4 } }, [["in", "\u{1F4B0} Cash In", "#1B5E20"], ["out", "\u{1F4B8} Cash Out", "#E53935"]].map(([v, l, c]) => /* @__PURE__ */ React.createElement("button", { key: v, onClick: () => setForm((f) => ({ ...f, type: v })), style: { flex: 1, padding: "10px 0", border: "none", borderRadius: 9, background: form.type === v ? "#fff" : "none", color: form.type === v ? c : "#9E9E9E", fontWeight: 700, fontSize: 14, cursor: "pointer", boxShadow: form.type === v ? "0 1px 4px rgba(0,0,0,0.1)" : "none" } }, l))), /* @__PURE__ */ React.createElement(Input, { label: "Amount (LKR)", type: "number", placeholder: "0.00", value: form.amount || "", onChange: (e) => setForm((f) => ({ ...f, amount: e.target.value })), style: { fontSize: 22, fontWeight: 700 } }), /* @__PURE__ */ React.createElement(Input, { label: "Note", placeholder: "Add a description...", value: form.note || "", onChange: (e) => setForm((f) => ({ ...f, note: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Date", type: "date", value: form.date || today(), onChange: (e) => setForm((f) => ({ ...f, date: e.target.value })) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { color: form.type === "in" ? "#1B5E20" : "#E53935", onClick: save }, editId ? "Update" : "Save")), /* @__PURE__ */ React.createElement(BottomSheet, { open: obSheet, onClose: () => setObSheet(false), title: "Set Opening Balance" }, /* @__PURE__ */ React.createElement("div", { style: { background: "#FFFDE7", borderRadius: 12, padding: "12px 14px", marginBottom: 16, fontSize: 13, color: "#F57F17" } }, "\u26A1 Opening balance is your starting cash amount before recording transactions."), /* @__PURE__ */ React.createElement(Input, { label: "Opening Balance (LKR)", type: "number", placeholder: "0.00", value: obInput, onChange: (e) => setObInput(e.target.value), style: { fontSize: 20, fontWeight: 700 } }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: () => {
+    setOpeningBalance(+obInput || 0);
+    setObSheet(false);
+    showToast("Opening balance updated \u2713");
+  } }, "Save")), /* @__PURE__ */ React.createElement(Confirm, { open: !!deleteConfirm, title: "Delete Transaction?", msg: "This cannot be undone.", onOk: del, onCancel: () => setDeleteConfirm(null) }));
+}
+function EmployeesScreen({ employees, setEmployees, attendance, setAttendance, cashTx, setCashTx, showToast }) {
+  const [view, setView] = useState("list");
+  const [selId, setSelId] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [form, setForm] = useState({});
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [paySheet, setPaySheet] = useState(false);
+  const [payDate, setPayDate] = useState(today());
+  const [payNote, setPayNote] = useState("");
+  const [payFromTodayIncome, setPayFromTodayIncome] = useState(true);
+  const [attendFromTodayIncome, setAttendFromTodayIncome] = useState(true);
+  const [attMonthFilter, setAttMonthFilter] = useState("all");
+  const [attendDate, setAttendDate] = useState(today());
+  const sel = employees.find((e) => e.id === selId);
+  const empAtt = (id) => attendance.filter((a) => a.empId === id);
+  const allTimePresentDays = (id) => attendance.filter((a) => a.empId === id && a.present).length;
+  const thisMonthAtt = (id) => attendance.filter((a) => a.empId === id && isThisMonth(a.date));
+  const presentDaysThisMonth = (id) => thisMonthAtt(id).filter((a) => a.present).length;
+  const totalEarned = (emp) => allTimePresentDays(emp.id) * emp.dailyWage;
+  const totalPaid = (id) => cashTx.filter((t) => t.txKind === "salary" && t.empId === id).reduce((s, t) => s + t.amount, 0);
+  const netOwed = (emp) => totalEarned(emp) - totalPaid(emp.id);
+  const selAttend = sel ? empAtt(sel.id).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const salaryHistory = sel ? cashTx.filter((t) => t.txKind === "salary" && t.empId === selId).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const todayAttend = (id) => attendance.find((a) => a.empId === id && a.date === attendDate);
+  const syncDailyWageCashTx = (empId, date, present) => {
+    const emp = employees.find((e) => e.id === empId);
+    if (!emp) return;
+    setCashTx((prev) => {
+      const existing = prev.find((t) => t.empId === empId && t.attendanceDate === date && t.txKind === "salary");
+      if (present) {
+        if (existing) return prev;
+        const linkId = uid();
+        const outTx = { id: uid(), type: "out", amount: emp.dailyWage, note: `Salary - ${emp.name}`, date, txKind: "salary", empId, attendanceDate: date, linkId };
+        if (attendFromTodayIncome) {
+          const inTx = { id: uid(), type: "in", amount: emp.dailyWage, note: `Income offset - Salary (${emp.name})`, date, txKind: "salaryIncomeOffset", empId, attendanceDate: date, linkId, autoOffset: true };
+          return [outTx, inTx, ...prev];
+        }
+        return [outTx, ...prev];
+      }
+      if (!existing) return prev;
+      return prev.filter((t) => t.id !== existing.id && t.linkId !== existing.linkId);
+    });
+  };
+  const autoBackupSnapshot = () => {
+    try {
+      const snapshot = {
+        ts: new Date().toISOString(),
+        parties: localStorage.getItem("sb_parties"),
+        creditTx: localStorage.getItem("sb_creditTx"),
+        cashTx: localStorage.getItem("sb_cashTx"),
+        openingBalance: localStorage.getItem("sb_openingBal"),
+        employees: localStorage.getItem("sb_employees"),
+        attendance: localStorage.getItem("sb_attendance")
+      };
+      localStorage.setItem("sb_autoBackup", JSON.stringify(snapshot));
+    } catch(e) {}
+  };
+  const markAttendance = (empId, present) => {
+    const ex = attendance.find((a) => a.empId === empId && a.date === attendDate);
+    if (ex) setAttendance((p) => p.map((a) => a.empId === empId && a.date === attendDate ? { ...a, present } : a));
+    else setAttendance((p) => [...p, { id: uid(), empId, date: attendDate, present }]);
+    syncDailyWageCashTx(empId, attendDate, present);
+    // Auto-backup snapshot after attendance mark (runs after state updates via setTimeout)
+    setTimeout(autoBackupSnapshot, 300);
+    showToast(present ? "Marked Present \u2713" : "Marked Absent", present ? "#1B5E20" : "#757575");
+  };
+  const saveEmployee = () => {
+    if (!form.name?.trim()) return showToast("Enter employee name", "#E53935");
+    if (!form.dailyWage || +form.dailyWage <= 0) return showToast("Enter daily wage", "#E53935");
+    if (sheet === "editEmp") {
+      setEmployees((p) => p.map((e) => e.id === selId ? { ...e, name: form.name, phone: form.phone || "", dailyWage: +form.dailyWage } : e));
+      showToast("Updated");
+    } else {
+      setEmployees((p) => [...p, { id: uid(), name: form.name, phone: form.phone || "", dailyWage: +form.dailyWage }]);
+      showToast("Employee added");
+    }
+    setSheet(null);
+  };
+  const paySalary = () => {
+    if (!sel) return;
+    const amount = netOwed(sel);
+    if (amount <= 0) return showToast("No outstanding salary", "#E53935");
+    const linkId = uid();
+    const outTx = { id: uid(), type: "out", amount, note: payNote || `Salary - ${sel.name}`, date: payDate, txKind: "salary", empId: selId, linkId };
+    if (payFromTodayIncome) {
+      const inTx = { id: uid(), type: "in", amount, note: `Income offset - Salary (${sel.name})`, date: payDate, txKind: "salaryIncomeOffset", empId: selId, linkId, autoOffset: true };
+      setCashTx((p) => [outTx, inTx, ...p]);
+    } else {
+      setCashTx((p) => [outTx, ...p]);
+    }
+    showToast(`Salary paid - LKR ${fmt(amount)}`);
+    setPaySheet(false);
+  };
+  const delEmployee = () => {
+    setEmployees((p) => p.filter((e) => e.id !== selId));
+    setAttendance((p) => p.filter((a) => a.empId !== selId));
+    setView("list");
+    setSelId(null);
+    setDeleteConfirm(null);
+    showToast("Employee removed", "#757575");
+  };
+  const markTodayQuick = (empId, present) => {
+    const ex = attendance.find((a) => a.empId === empId && a.date === today());
+    if (ex) setAttendance((p) => p.map((a) => a.empId === empId && a.date === today() ? { ...a, present } : a));
+    else setAttendance((p) => [...p, { id: uid(), empId, date: today(), present }]);
+    syncDailyWageCashTx(empId, today(), present);
+    setTimeout(autoBackupSnapshot, 300);
+    const emp = employees.find((e) => e.id === empId);
+    showToast(present ? `${emp?.name} - Present \u2713` : `${emp?.name} - Absent`, present ? "#1B5E20" : "#757575");
+  };
+  useBackStack([
+    { open: !!deleteConfirm, close: () => setDeleteConfirm(null) },
+    { open: paySheet, close: () => setPaySheet(false) },
+    { open: sheet !== null, close: () => setSheet(null) },
+    { open: view === "detail", close: () => { setView("list"); setSelId(null); } }
+  ]);
+  if (view === "detail" && sel) {
+    const earned = totalEarned(sel);
+    const paid = totalPaid(sel.id);
+    const net = netOwed(sel);
+    const presentDays = presentDaysThisMonth(sel.id);
+    return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#E65100,#F57C00)", padding: "14px 16px 22px" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setView("list"), style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 10, padding: "6px 14px", fontWeight: 700, cursor: "pointer", marginBottom: 14, fontSize: 13 } }, "Back"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement(Avatar, { name: sel.name, size: 52 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 19, fontWeight: 800 } }, sel.name), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.7)", fontSize: 13 } }, sel.phone || "No phone")), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      setForm({ name: sel.name, phone: sel.phone, dailyWage: String(sel.dailyWage) });
+      setSheet("editEmp");
+    }, style: { background: "rgba(255,255,255,0.2)", border: "none", color: "#fff", borderRadius: 10, padding: "8px 14px", cursor: "pointer", fontWeight: 600, fontSize: 13 } }, "Edit")), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "DAILY WAGE"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 18, marginTop: 3 } }, "LKR ", fmt(sel.dailyWage))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "PRESENT THIS MONTH"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 18, marginTop: 3 } }, presentDays, " days")), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "EARNED (ALL TIME)"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 18, marginTop: 3 } }, "LKR ", fmt(earned))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "NET PAYABLE"), /* @__PURE__ */ React.createElement("div", { style: { color: net > 0 ? "#FCA5A5" : "#A5F3C4", fontWeight: 800, fontSize: 18, marginTop: 3 } }, "LKR ", fmt(net))))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => {
+          setPayDate(today());
+          setPayNote(`Salary - ${sel.name}`);
+          setPaySheet(true);
+        },
+        disabled: net <= 0,
+        style: { width: "100%", background: net > 0 ? "#1B5E20" : "#E0E0E0", color: net > 0 ? "#fff" : "#9E9E9E", border: "none", borderRadius: 13, padding: "14px 0", fontWeight: 800, fontSize: 16, cursor: net > 0 ? "pointer" : "not-allowed" }
+      },
+      "Pay Salary -- LKR ",
+      fmt(net)
+    )), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242", marginBottom: 10 } }, "Mark Attendance"), /* @__PURE__ */ React.createElement(Card, { style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 14 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, fontWeight: 600 } }, "Date:"), /* @__PURE__ */ React.createElement("input", { type: "date", value: attendDate, onChange: (e) => setAttendDate(e.target.value), style: { border: "1.5px solid #E0E0E0", borderRadius: 9, padding: "7px 12px", fontSize: 13, outline: "none", flex: 1 } })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => markAttendance(sel.id, true),
+        style: { flex: 1, padding: "13px 0", border: "none", borderRadius: 12, background: todayAttend(sel.id)?.present === true ? "#1B5E20" : "#E8F5E9", color: todayAttend(sel.id)?.present === true ? "#fff" : "#1B5E20", fontWeight: 800, fontSize: 15, cursor: "pointer" }
+      },
+      "Present"
+    ), /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => markAttendance(sel.id, false),
+        style: { flex: 1, padding: "13px 0", border: "none", borderRadius: 12, background: todayAttend(sel.id)?.present === false ? "#E53935" : "#FFEBEE", color: todayAttend(sel.id)?.present === false ? "#fff" : "#E53935", fontWeight: 800, fontSize: 15, cursor: "pointer" }
+      },
+      "Absent"
+    )))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242" } }, "Attendance History"), /* @__PURE__ */ React.createElement("select", { value: attMonthFilter, onChange: (e) => setAttMonthFilter(e.target.value), style: { border: "1.5px solid #E0E0E0", borderRadius: 9, padding: "5px 10px", fontSize: 12, background: "#fff", outline: "none" } }, /* @__PURE__ */ React.createElement("option", { value: "all" }, "All months"), [...new Set(selAttend.map(a=>a.date.slice(0,7)))].sort((a,b)=>b.localeCompare(a)).map(m => /* @__PURE__ */ React.createElement("option", { key: m, value: m }, (new Date(m+"-01")).toLocaleDateString("en-GB",{month:"long",year:"numeric"}))))), selAttend.filter(a=>attMonthFilter==="all"||a.date.startsWith(attMonthFilter)).length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 24, textAlign: "center", color: "#BDBDBD" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 28 } }, "\u{1F4C5}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, "No records yet")) : selAttend.filter(a=>attMonthFilter==="all"||a.date.startsWith(attMonthFilter)).map((a) => /* @__PURE__ */ React.createElement(Card, { key: a.id, style: { padding: "11px 14px", marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600 } }, fmtDate(a.date)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, a.present && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#1B5E20", fontWeight: 700 } }, "+LKR ", fmt(sel.dailyWage)), /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 14px", borderRadius: 20, background: a.present ? "#E8F5E9" : "#FFEBEE", color: a.present ? "#1B5E20" : "#E53935", fontWeight: 700, fontSize: 13 } }, a.present ? "Present" : "Absent"))))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 700, color: "#424242", marginBottom: 10 } }, "Salary Payments"), salaryHistory.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 24, textAlign: "center", color: "#BDBDBD" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 28 } }, "\u{1F4B0}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, "No payments yet")) : salaryHistory.map((t) => /* @__PURE__ */ React.createElement(Card, { key: t.id, style: { padding: "12px 14px", marginBottom: 8, display: "flex", alignItems: "center", gap: 12 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#FFF3E0", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 } }, "\u{1F4B0}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600, fontSize: 13 } }, t.note || "Salary"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 2 } }, fmtDate(t.date))), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: "#E65100" } }, "-LKR ", fmt(t.amount))))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px" } }, /* @__PURE__ */ React.createElement(OutlineBtn, { color: "#E53935", onClick: () => setDeleteConfirm(selId) }, "Remove Employee")), /* @__PURE__ */ React.createElement(BottomSheet, { open: paySheet, onClose: () => setPaySheet(false), title: "Pay Salary" }, /* @__PURE__ */ React.createElement("div", { style: { background: "#FFF3E0", borderRadius: 13, padding: "14px 16px", marginBottom: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#E65100", fontWeight: 600, marginBottom: 4 } }, sel.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginBottom: 8 } }, "All-time present: ", allTimePresentDays(sel.id), " days \xD7 LKR ", fmt(sel.dailyWage), " \u2014 Paid: LKR ", fmt(paid)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 700, fontSize: 15 } }, "Net Payable"), /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 800, fontSize: 22, color: "#E65100" } }, "LKR ", fmt(net)))), /* @__PURE__ */ React.createElement(Input, { label: "Note", value: payNote, onChange: (e) => setPayNote(e.target.value) }), /* @__PURE__ */ React.createElement(Input, { label: "Date", type: "date", value: payDate, onChange: (e) => setPayDate(e.target.value) }), /* @__PURE__ */ React.createElement("div", { onClick: () => setPayFromTodayIncome((v) => !v), style: { display: "flex", alignItems: "flex-start", gap: 10, background: "#F5F6FA", borderRadius: 12, padding: "12px 14px", marginBottom: 16, cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 22, height: 22, borderRadius: 6, border: "2px solid " + (payFromTodayIncome ? "#1B5E20" : "#BDBDBD"), background: payFromTodayIncome ? "#1B5E20" : "#fff", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13, marginTop: 1 } }, payFromTodayIncome ? "\u2713" : ""), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600 } }, "අදාළ ආදායමින්ම ගෙවනවද?"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 2 } }, "Cash In කරලා නැති සල්ලි වලින් ගෙවනවා නම් මේක Tick කරන්න (balance එක වෙනස් වෙන්නේ නැහැ). කලින් Cash In කරපු සල්ලි වලින් ගෙවනවා නම් Uncheck කරන්න (balance එක අඩු වෙනවා)."))), /* @__PURE__ */ React.createElement(PrimaryBtn, { color: "#E65100", onClick: paySalary }, "Confirm Payment")), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "editEmp", onClose: () => setSheet(null), title: "Edit Employee" }, /* @__PURE__ */ React.createElement(Input, { label: "Name", value: form.name || "", onChange: (e) => setForm((f) => ({ ...f, name: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Phone", type: "tel", value: form.phone || "", onChange: (e) => setForm((f) => ({ ...f, phone: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Daily Wage (LKR)", type: "number", value: form.dailyWage || "", onChange: (e) => setForm((f) => ({ ...f, dailyWage: e.target.value })) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: saveEmployee }, "Update")), /* @__PURE__ */ React.createElement(Confirm, { open: deleteConfirm === selId, title: "Remove Employee?", msg: "Attendance records will also be deleted.", onOk: delEmployee, onCancel: () => setDeleteConfirm(null) }));
+  }
+  const totalEarnedThisMonth = employees.reduce((s, e) => s + presentDaysThisMonth(e.id) * e.dailyWage, 0);
+  const totalPaidThisMonth = cashTx.filter((t) => t.txKind === "salary" && isThisMonth(t.date)).reduce((s, t) => s + t.amount, 0);
+  return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#E65100,#F57C00)", padding: "16px 16px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "STAFF"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontWeight: 800, fontSize: 22, marginTop: 3 } }, employees.length)), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "EARNED THIS MONTH"), /* @__PURE__ */ React.createElement("div", { style: { color: "#FCA5A5", fontWeight: 800, fontSize: 16, marginTop: 3 } }, "LKR ", fmt(totalEarnedThisMonth))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.65)", fontSize: 11 } }, "PAID"), /* @__PURE__ */ React.createElement("div", { style: { color: "#A5F3C4", fontWeight: 800, fontSize: 16, marginTop: 3 } }, "LKR ", fmt(totalPaidThisMonth)))), /* @__PURE__ */ React.createElement("div", { style: { background: "rgba(255,255,255,0.12)", borderRadius: 13, padding: "12px 14px" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.8)", fontSize: 12, fontWeight: 700, marginBottom: 10 } }, "Today Quick Attendance -- ", fmtDate(today())), /* @__PURE__ */ React.createElement("div", { onClick: () => setAttendFromTodayIncome((v) => !v), style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 10, cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 18, height: 18, borderRadius: 5, border: "2px solid " + (attendFromTodayIncome ? "#fff" : "rgba(255,255,255,0.4)"), background: attendFromTodayIncome ? "#fff" : "transparent", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#E65100", fontSize: 11, fontWeight: 900 } }, attendFromTodayIncome ? "\u2713" : ""), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "rgba(255,255,255,0.85)" } }, "අදාළ ආදායමින්ම පඩි ගෙවනවද? (balance එක වෙනස් වෙන්නේ නැහැ)")), employees.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.5)", fontSize: 13 } }, "No employees yet") : employees.map((e) => {
+    const att = attendance.find((a) => a.empId === e.id && a.date === today());
+    return /* @__PURE__ */ React.createElement("div", { key: e.id, style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 8 } }, /* @__PURE__ */ React.createElement(Avatar, { name: e.name, size: 32 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, color: "#fff", fontSize: 13, fontWeight: 600 } }, e.name), /* @__PURE__ */ React.createElement("button", { onClick: () => markTodayQuick(e.id, true), style: { padding: "5px 14px", border: "none", borderRadius: 20, background: att?.present === true ? "#1B5E20" : "rgba(255,255,255,0.2)", color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "P"), /* @__PURE__ */ React.createElement("button", { onClick: () => markTodayQuick(e.id, false), style: { padding: "5px 14px", border: "none", borderRadius: 20, background: att?.present === false ? "#E53935" : "rgba(255,255,255,0.2)", color: "#fff", fontWeight: 700, fontSize: 13, cursor: "pointer" } }, "A"));
+  }))), /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 16px 6px", display: "flex", justifyContent: "flex-end" } }, /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setForm({ name: "", phone: "", dailyWage: "" });
+    setSheet("addEmp");
+  }, style: { background: "#E65100", color: "#fff", border: "none", borderRadius: 11, padding: "10px 18px", cursor: "pointer", fontWeight: 700, fontSize: 14 } }, "+ Add Employee")), /* @__PURE__ */ React.createElement("div", { style: { padding: "6px 16px" } }, employees.length === 0 ? /* @__PURE__ */ React.createElement(Card, { style: { padding: 40, textAlign: "center", color: "#BDBDBD", marginTop: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 40 } }, "\u{1F477}"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8 } }, "No employees yet")) : employees.map((emp) => {
+    const presentDays = presentDaysThisMonth(emp.id), net = netOwed(emp);
+    const todayAtt = attendance.find((a) => a.empId === emp.id && a.date === today());
+    return /* @__PURE__ */ React.createElement(Card, { key: emp.id, onClick: () => {
+      setSelId(emp.id);
+      setView("detail");
+    }, style: { padding: "14px 15px", marginBottom: 10, cursor: "pointer" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 13 } }, /* @__PURE__ */ React.createElement(Avatar, { name: emp.name }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, fontSize: 15 } }, emp.name), todayAtt && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, fontWeight: 700, color: todayAtt.present ? "#1B5E20" : "#E53935", background: todayAtt.present ? "#E8F5E9" : "#FFEBEE", borderRadius: 10, padding: "2px 8px" } }, todayAtt.present ? "Present" : "Absent")), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "#9E9E9E", marginTop: 2 } }, "LKR ", fmt(emp.dailyWage), "/day - ", presentDays, " days this month")), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "right" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", fontWeight: 600 } }, "NET PAYABLE"), /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, fontSize: 15, color: net > 0 ? "#E65100" : "#1B5E20" } }, "LKR ", fmt(net)))));
+  })), /* @__PURE__ */ React.createElement(BottomSheet, { open: sheet === "addEmp", onClose: () => setSheet(null), title: "Add Employee" }, /* @__PURE__ */ React.createElement(Input, { label: "Full Name *", placeholder: "Employee name", value: form.name || "", onChange: (e) => setForm((f) => ({ ...f, name: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Phone Number", type: "tel", placeholder: "07X XXX XXXX", value: form.phone || "", onChange: (e) => setForm((f) => ({ ...f, phone: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Daily Wage (LKR) *", type: "number", placeholder: "0.00", value: form.dailyWage || "", onChange: (e) => setForm((f) => ({ ...f, dailyWage: e.target.value })), style: { fontSize: 20, fontWeight: 700 } }), /* @__PURE__ */ React.createElement(PrimaryBtn, { color: "#E65100", onClick: saveEmployee }, "Add Employee")));
+}
+const GDRIVE_CLIENT_ID = "844296150388-uf0uid09jds3mbecfdn9hrglh8dgh3ga.apps.googleusercontent.com";
+const GDRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+
+function useDriveSync(showToast) {
+  const [syncing, setSyncing] = useState(false);
+  const getToken = () => new Promise((resolve, reject) => {
+    const client = window.google?.accounts?.oauth2?.initTokenClient({
+      client_id: GDRIVE_CLIENT_ID,
+      scope: GDRIVE_SCOPE,
+      callback: (res) => res.error ? reject(res.error) : resolve(res.access_token),
+    });
+    if (!client) return reject("Google API not loaded");
+    client.requestAccessToken({ prompt: "consent" });
+  });
+  const syncToDrive = async () => {
+    setSyncing(true);
+    try {
+      const token = await getToken();
+      const data = {
+        bizName: JSON.parse(localStorage.getItem("sb_bizName") || '"My Business"'),
+        parties: JSON.parse(localStorage.getItem("sb_parties") || "[]"),
+        creditTx: JSON.parse(localStorage.getItem("sb_creditTx") || "[]"),
+        cashTx: JSON.parse(localStorage.getItem("sb_cashTx") || "[]"),
+        openingBalance: JSON.parse(localStorage.getItem("sb_openingBal") || "0"),
+        employees: JSON.parse(localStorage.getItem("sb_employees") || "[]"),
+        attendance: JSON.parse(localStorage.getItem("sb_attendance") || "[]"),
+        syncedAt: new Date().toISOString()
+      };
+      const fileName = "shopbook_backup.json";
+      const fileContent = JSON.stringify(data, null, 2);
+      // Check if file already exists
+      const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${fileName}' and trashed=false&fields=files(id,name)`, {
+        headers: { Authorization: "Bearer " + token }
+      });
+      const searchJson = await searchRes.json();
+      const existing = searchJson.files?.[0];
+      const blob = new Blob([fileContent], { type: "application/json" });
+      if (existing) {
+        // Update existing file
+        await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=media`, {
+          method: "PATCH",
+          headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          body: blob
+        });
+      } else {
+        // Create new file
+        const meta = new Blob([JSON.stringify({ name: fileName })], { type: "application/json" });
+        const form = new FormData();
+        form.append("metadata", meta);
+        form.append("file", blob);
+        await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + token },
+          body: form
+        });
+      }
+      localStorage.setItem("sb_lastDriveSync", new Date().toISOString());
+      showToast("Google Drive sync done! ☁️✓");
+    } catch(e) {
+      showToast("Sync failed: " + e, "#E53935");
+    }
+    setSyncing(false);
+  };
+  const restoreFromDrive = async () => {
+    setSyncing(true);
+    try {
+      const token = await getToken();
+      const fileName = "shopbook_backup.json";
+      const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${fileName}' and trashed=false&fields=files(id,name,modifiedTime)`, {
+        headers: { Authorization: "Bearer " + token }
+      });
+      const searchJson = await searchRes.json();
+      const existing = searchJson.files?.[0];
+      if (!existing) {
+        showToast("No Google Drive backup found", "#E53935");
+        setSyncing(false);
+        return;
+      }
+      const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, {
+        headers: { Authorization: "Bearer " + token }
+      });
+      const json = await fileRes.json();
+      if (json.bizName !== void 0) localStorage.setItem("sb_bizName", JSON.stringify(json.bizName));
+      if (json.parties) localStorage.setItem("sb_parties", JSON.stringify(json.parties));
+      if (json.creditTx) localStorage.setItem("sb_creditTx", JSON.stringify(json.creditTx));
+      if (json.cashTx) localStorage.setItem("sb_cashTx", JSON.stringify(json.cashTx));
+      if (json.openingBalance !== void 0) localStorage.setItem("sb_openingBal", JSON.stringify(json.openingBalance));
+      if (json.employees) localStorage.setItem("sb_employees", JSON.stringify(json.employees));
+      if (json.attendance) localStorage.setItem("sb_attendance", JSON.stringify(json.attendance));
+      showToast("Restored from Google Drive \u2713 Reloading\u2026");
+      setTimeout(() => window.location.reload(), 900);
+    } catch(e) {
+      showToast("Restore failed: " + e, "#E53935");
+      setSyncing(false);
+    }
+  };
+  const lastSync = localStorage.getItem("sb_lastDriveSync");
+  return { syncToDrive, restoreFromDrive, syncing, lastSync };
+}
+
+function ProfileScreen({ showToast, parties, creditTx, cashTx, openingBalance, employees, attendance }) {
+  const [bizName, setBizName] = useState("My Business");
+  const [backupEmail, setBackupEmail] = useLS("sb_backupEmail", "");
+  const { syncToDrive, restoreFromDrive, syncing, lastSync } = useDriveSync(showToast);
+  const [editSheet, setEditSheet] = useState(false);
+  const [form, setForm] = useState({});
+  const [autoBackupEnabled, setAutoBackupEnabled] = useLS("sb_autoBackupEnabled", true);
+  const [restoreConfirm, setRestoreConfirm] = useState(null);
+  const fileRef = useRef(null);
+  const restoreLocalSnapshot = () => {
+    try {
+      const raw = localStorage.getItem("sb_autoBackup");
+      if (!raw) { showToast("No local snapshot found", "#E53935"); return; }
+      const snap = JSON.parse(raw);
+      if (snap.parties) localStorage.setItem("sb_parties", snap.parties);
+      if (snap.creditTx) localStorage.setItem("sb_creditTx", snap.creditTx);
+      if (snap.cashTx) localStorage.setItem("sb_cashTx", snap.cashTx);
+      if (snap.openingBalance !== void 0) localStorage.setItem("sb_openingBal", snap.openingBalance);
+      if (snap.employees) localStorage.setItem("sb_employees", snap.employees);
+      if (snap.attendance) localStorage.setItem("sb_attendance", snap.attendance);
+      showToast("Restored from local snapshot \u2713 Reloading\u2026");
+      setTimeout(() => window.location.reload(), 900);
+    } catch(e) {
+      showToast("Snapshot restore failed", "#E53935");
+    }
+  };
+  const backupData = async () => {
+    // Use live React state (most up-to-date), fall back to localStorage if prop missing
+    const data = {
+      bizName,
+      parties: parties || JSON.parse(localStorage.getItem("sb_parties") || "[]"),
+      creditTx: creditTx || JSON.parse(localStorage.getItem("sb_creditTx") || "[]"),
+      cashTx: cashTx || JSON.parse(localStorage.getItem("sb_cashTx") || "[]"),
+      openingBalance: openingBalance !== undefined ? openingBalance : JSON.parse(localStorage.getItem("sb_openingBal") || "0"),
+      employees: employees || JSON.parse(localStorage.getItem("sb_employees") || "[]"),
+      attendance: attendance || JSON.parse(localStorage.getItem("sb_attendance") || "[]")
+    };
+    const fileName = `shopbook_backup_${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+    const fileContent = JSON.stringify(data, null, 2);
+    const blob = new Blob([fileContent], { type: "application/json" });
+    const file = new File([blob], fileName, { type: "application/json" });
+    // Prefer native share sheet so the file attaches directly to Hotmail/Gmail/any mail app
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: "Shopbook Backup",
+          text: "Shopbook backup file - " + new Date().toLocaleDateString()
+        });
+        showToast("Backup ready to send \u2709\uFE0F");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        // fall through to download fallback below
+      }
+    }
+    // Fallback: download the file, then open mail app (file must be attached manually)
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+    setTimeout(() => {
+      const subject = encodeURIComponent("Shopbook Backup - " + new Date().toLocaleDateString());
+      const body = encodeURIComponent("Shopbook backup file is attached.\n\nPlease keep this file safe to restore your data.");
+      const to = backupEmail ? encodeURIComponent(backupEmail) : "";
+      window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+    }, 800);
+    showToast("Backup downloaded! Attach the file in your email app \u{1F4E7}");
+  };
+
+  // Auto backup: once per day when app opens (only if enabled)
+  useEffect(() => {
+    if (!autoBackupEnabled) return;
+    const lastAutoBackup = localStorage.getItem("sb_lastAutoBackup");
+    const today = new Date().toISOString().slice(0, 10);
+    if (lastAutoBackup === today) return; // already done today
+
+    // Wait 3 seconds after app load, then trigger backup
+    const timer = setTimeout(async () => {
+      const data = {
+        bizName,
+        parties: parties || JSON.parse(localStorage.getItem("sb_parties") || "[]"),
+        creditTx: creditTx || JSON.parse(localStorage.getItem("sb_creditTx") || "[]"),
+        cashTx: cashTx || JSON.parse(localStorage.getItem("sb_cashTx") || "[]"),
+        openingBalance: openingBalance !== undefined ? openingBalance : JSON.parse(localStorage.getItem("sb_openingBal") || "0"),
+        employees: employees || JSON.parse(localStorage.getItem("sb_employees") || "[]"),
+        attendance: attendance || JSON.parse(localStorage.getItem("sb_attendance") || "[]")
+      };
+      const fileName = `shopbook_backup_${today}.json`;
+      const fileContent = JSON.stringify(data, null, 2);
+      const blob = new Blob([fileContent], { type: "application/json" });
+      const file = new File([blob], fileName, { type: "application/json" });
+
+      let shared = false;
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: "Shopbook Backup",
+            text: "Shopbook backup file is attached.\n\nPlease keep this file safe to restore your data."
+          });
+          shared = true;
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            // user cancelled — still mark today so we don't spam again
+            localStorage.setItem("sb_lastAutoBackup", today);
+            return;
+          }
+        }
+      }
+
+      if (!shared) {
+        // Fallback: download + open mail app
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+        const backupEmailVal = backupEmail || "";
+        setTimeout(() => {
+          const subject = encodeURIComponent("Shopbook Backup - " + new Date().toLocaleDateString());
+          const body = encodeURIComponent("Shopbook backup file is attached.\n\nPlease keep this file safe to restore your data.");
+          const to = backupEmailVal ? encodeURIComponent(backupEmailVal) : "";
+          window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+        }, 800);
+      }
+
+      localStorage.setItem("sb_lastAutoBackup", today);
+      showToast("Auto backup done! \uD83D\uDCE7");
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [autoBackupEnabled]); // re-check when toggle changes
+
+  const importData = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const json = JSON.parse(ev.target.result);
+        if (json.bizName) localStorage.setItem("sb_bizName", JSON.stringify(json.bizName));
+        if (json.parties) localStorage.setItem("sb_parties", JSON.stringify(json.parties));
+        if (json.creditTx) localStorage.setItem("sb_creditTx", JSON.stringify(json.creditTx));
+        if (json.cashTx) localStorage.setItem("sb_cashTx", JSON.stringify(json.cashTx));
+        if (json.openingBalance !== void 0) localStorage.setItem("sb_openingBal", JSON.stringify(json.openingBalance));
+        if (json.employees) localStorage.setItem("sb_employees", JSON.stringify(json.employees));
+        if (json.attendance) localStorage.setItem("sb_attendance", JSON.stringify(json.attendance));
+        window.location.reload();
+      } catch {
+        showToast("Invalid backup file", "#E53935");
+      }
+    };
+    reader.readAsText(file);
+  };
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("sb_bizName");
+      if (saved) setBizName(JSON.parse(saved));
+    } catch {
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem("sb_bizName", JSON.stringify(bizName));
+    } catch {
+    }
+  }, [bizName]);
+  return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", paddingBottom: 80, background: "#F5F6FA" } }, /* @__PURE__ */ React.createElement("div", { style: { background: "linear-gradient(135deg,#37474F,#455A64)", padding: "20px 16px 28px", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 72, height: 72, borderRadius: 36, background: "#1B5E20", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, margin: "0 auto 12px", border: "3px solid rgba(255,255,255,0.25)" } }, "\u{1F3EA}"), /* @__PURE__ */ React.createElement("div", { style: { color: "#fff", fontSize: 20, fontWeight: 800 } }, bizName), /* @__PURE__ */ React.createElement("div", { style: { color: "rgba(255,255,255,0.55)", fontSize: 13, marginTop: 4 } }, "Business Account"), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setForm({ bizName, backupEmail });
+    setEditSheet(true);
+  }, style: { background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 20, padding: "7px 20px", marginTop: 12, cursor: "pointer", fontWeight: 600, fontSize: 13 } }, "Edit Profile")), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px 0" } }, /* @__PURE__ */ React.createElement(Card, { style: { marginBottom: 14, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 16px", borderBottom: "1px solid #F5F5F5", fontSize: 12, fontWeight: 700, color: "#9E9E9E", letterSpacing: 1 } }, "ACCOUNT"), /* @__PURE__ */ React.createElement("div", { onClick: () => { if (!syncing) syncToDrive(); }, style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: syncing ? "default" : "pointer", gap: 14, opacity: syncing ? 0.6 : 1 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u2601\uFE0F"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Cloud Backup"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, syncing ? "Syncing\u2026" : (lastSync ? "Last synced: " + new Date(lastSync).toLocaleString() : "Not synced yet"))), syncing ? /* @__PURE__ */ React.createElement("div", { style: { width: 16, height: 16, border: "2px solid #BDBDBD", borderTopColor: "#1B5E20", borderRadius: "50%", animation: "sbspin 0.8s linear infinite" } }) : /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { onClick: () => { if (!syncing) setRestoreConfirm("drive"); }, style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: syncing ? "default" : "pointer", gap: 14, opacity: syncing ? 0.6 : 1 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u2601\ufe0f\u2b07\ufe0f"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Restore from Google Drive"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Pull latest cloud backup to this device")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("style", null, "@keyframes sbspin{to{transform:rotate(360deg)}}"), /* @__PURE__ */ React.createElement("div", { onClick: backupData, style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u{1F4E4}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Export All Data"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Save or share as file")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { onClick: () => { setForm({ bizName, backupEmail }); setEditSheet(true); }, style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u{1F3EA}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Business Details"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Edit business name & backup email")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#E8F5E9", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u23F0"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Auto Backup"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, autoBackupEnabled ? (()=>{ try { var _lv=localStorage.getItem("sb_lastAutoBackup"); return _lv ? "Last: "+_lv : "App open වන විග auto backup වෙනවා"; } catch(e){ return "Auto backup ශෙනවා"; } })() : "Turned off")), /* @__PURE__ */ React.createElement("div", { onClick: () => setAutoBackupEnabled((v) => !v), style: { width: 44, height: 26, borderRadius: 13, background: autoBackupEnabled ? "#1B5E20" : "#E0E0E0", position: "relative", cursor: "pointer", flexShrink: 0, transition: "background 0.2s" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 20, height: 20, borderRadius: 10, background: "#fff", position: "absolute", top: 3, left: autoBackupEnabled ? 21 : 3, transition: "left 0.2s", boxShadow: "0 1px 3px rgba(0,0,0,0.3)" } }))), /* @__PURE__ */ React.createElement("div", { onClick: () => setRestoreConfirm("local"), style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, "\u{1F4F1}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Restore Local Snapshot"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Recover from this device's last auto-saved snapshot")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { onClick: backupData, style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, "\u{1F4E7}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Email Backup (Manual)"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Download & attach to email")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { onClick: () => fileRef.current.click(), style: { display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, "\u{1F4E5}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, "Import Backup"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Restore from backup file")), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")), /* @__PURE__ */ React.createElement("input", { type: "file", accept: ".json", ref: fileRef, onChange: importData, style: { display: "none" } })), /* @__PURE__ */ React.createElement(Card, { style: { marginBottom: 14, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 16px", borderBottom: "1px solid #F5F5F5", fontSize: 12, fontWeight: 700, color: "#9E9E9E", letterSpacing: 1 } }, "SUPPORT"), [["\u{1F4DE}", "Contact Support", "0763460258", "tel:0763460258"], ["\u{1F4E7}", "Email Us", "Volee94@gmail.com", "mailto:Volee94@gmail.com"]].map(([icon, label, sub, href]) => /* @__PURE__ */ React.createElement("a", { key: label, href: href, style: { textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", padding: "13px 16px", borderBottom: "1px solid #F9F9F9", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#F5F5F5", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 } }, icon), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600 } }, label), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, sub)), /* @__PURE__ */ React.createElement("div", { style: { color: "#BDBDBD", fontSize: 18 } }, "\u203A")))), /* @__PURE__ */ React.createElement(Card, { style: { marginBottom: 14, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 16px", borderBottom: "1px solid #F5F5F5", fontSize: 12, fontWeight: 700, color: "#E53935", letterSpacing: 1 } }, "DANGER ZONE"), /* @__PURE__ */ React.createElement("div", { onClick: () => {
+  if (window.confirm("⚠️ සියලු data delete වෙනවා. Backup ගෙන තිබේ නම් OK කරන්න.")) {
+    localStorage.setItem("sb_parties", JSON.stringify([]));
+    localStorage.setItem("sb_creditTx", JSON.stringify([]));
+    localStorage.setItem("sb_cashTx", JSON.stringify([]));
+    localStorage.setItem("sb_openingBal", JSON.stringify(0));
+    localStorage.setItem("sb_employees", JSON.stringify([]));
+    localStorage.setItem("sb_attendance", JSON.stringify([]));
+    localStorage.setItem("sb_bizName", JSON.stringify("My Business"));
+    localStorage.removeItem("sb_autoBackup");
+    localStorage.removeItem("sb_lastAutoBackup");
+    localStorage.setItem("sb_backupEmail", JSON.stringify(""));
+    window.location.reload();
+  }
+}, style: { display: "flex", alignItems: "center", padding: "13px 16px", cursor: "pointer", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { width: 38, height: 38, borderRadius: 10, background: "#FFEBEE", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 } }, "\u{1F5D1}"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, fontWeight: 600, color: "#E53935" } }, "Clear All Data"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "#9E9E9E", marginTop: 1 } }, "Delete everything & start fresh")), /* @__PURE__ */ React.createElement("div", { style: { color: "#E53935", fontSize: 18 } }, "\u203A"))),
+/* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", color: "#BDBDBD", fontSize: 12, paddingBottom: 16 } }, "Shopbook v2.8.36 \xB7 SHOPBOOK TECHNOLOGIES PTE. LTD")), /* @__PURE__ */ React.createElement(BottomSheet, { open: editSheet, onClose: () => setEditSheet(false), title: "Edit Business" }, /* @__PURE__ */ React.createElement(Input, { label: "Business Name", value: form.bizName || "", onChange: (e) => setForm((f) => ({ ...f, bizName: e.target.value })) }), /* @__PURE__ */ React.createElement(Input, { label: "Backup Email", type: "email", placeholder: "yourname@gmail.com", value: form.backupEmail || "", onChange: (e) => setForm((f) => ({ ...f, backupEmail: e.target.value })) }), /* @__PURE__ */ React.createElement(PrimaryBtn, { onClick: () => {
+    setBizName(form.bizName || bizName);
+    setBackupEmail(form.backupEmail || "");
+    setEditSheet(false);
+    showToast("Updated \u2713");
+  } }, "Save")), /* @__PURE__ */ React.createElement(Confirm, { open: restoreConfirm === "drive", emoji: "\u2601\ufe0f", title: "Restore from Google Drive?", msg: "This will overwrite all data on this device with the cloud backup. This cannot be undone.", onOk: () => { setRestoreConfirm(null); restoreFromDrive(); }, onCancel: () => setRestoreConfirm(null), okLabel: "Restore", okColor: "#1565C0" }), /* @__PURE__ */ React.createElement(Confirm, { open: restoreConfirm === "local", emoji: "\u{1F4F1}", title: "Restore Local Snapshot?", msg: "This will overwrite all data on this device with the last auto-saved snapshot. This cannot be undone.", onOk: () => { setRestoreConfirm(null); restoreLocalSnapshot(); }, onCancel: () => setRestoreConfirm(null), okLabel: "Restore", okColor: "#1565C0" }));
+}
+function App() {
+  const [tab, setTab] = useState("home");
+  const [parties, setParties] = useLS("sb_parties", [...SEED_CUSTOMERS, ...SEED_SUPPLIERS]);
+  const [creditTx, setCreditTx] = useLS("sb_creditTx", SEED_CREDIT_TX);
+  const [cashTx, setCashTx] = useLS("sb_cashTx", SEED_CASH_TX);
+  const [openingBalance, setOpeningBalance] = useLS("sb_openingBal", 5e3);
+  const [employees, setEmployees] = useLS("sb_employees", SEED_EMPLOYEES);
+  const [attendance, setAttendance] = useLS("sb_attendance", SEED_ATTENDANCE);
+  const [showReports, setShowReports] = useState(false);
+  const [toast, showToast] = useToast();
+  const NAV = [
+    { key: "home", icon: "\u{1F3E0}", label: "Home" },
+    { key: "credit", icon: "\u{1F465}", label: "Credit Book" },
+    { key: "cash", icon: "\u{1F4B0}", label: "Cash Book" },
+    { key: "employees", icon: "\u{1F477}", label: "Employees" },
+    { key: "profile", icon: "\u{1F464}", label: "Profile" }
+  ];
+  const ACCENT = { home: "#1B5E20", credit: "#1B5E20", cash: "#1565C0", employees: "#E65100", profile: "#37474F" };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", height: "100vh", maxWidth: 480, margin: "0 auto", background: "#F5F6FA", overflow: "hidden" } }, /* @__PURE__ */ React.createElement(Toast, { toast }), /* @__PURE__ */ React.createElement(ReportsModal, { open: showReports, onClose: () => setShowReports(false), cashTx }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" } }, tab === "home" && /* @__PURE__ */ React.createElement(HomeScreen, { parties, cashTx, showReports: () => setShowReports(true), setTab }), tab === "credit" && /* @__PURE__ */ React.createElement(CreditBook, { parties, setParties, creditTx, setCreditTx, cashTx, setCashTx, showToast }), tab === "cash" && /* @__PURE__ */ React.createElement(CashBook, { cashTx, setCashTx, openingBalance, setOpeningBalance, showToast, showReports: () => setShowReports(true) }), tab === "employees" && /* @__PURE__ */ React.createElement(EmployeesScreen, { employees, setEmployees, attendance, setAttendance, cashTx, setCashTx, showToast }), tab === "profile" && /* @__PURE__ */ React.createElement(ProfileScreen, { showToast, parties, creditTx, cashTx, openingBalance, employees, attendance })), /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", borderTop: "1px solid #EEEEEE", display: "flex", flexShrink: 0, paddingBottom: "env(safe-area-inset-bottom,0)" } }, NAV.map((n) => {
+    const active = tab === n.key, color = active ? ACCENT[n.key] : "#9E9E9E";
+    return /* @__PURE__ */ React.createElement("button", { key: n.key, onClick: () => setTab(n.key), style: { flex: 1, border: "none", background: "none", cursor: "pointer", padding: "8px 0 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 20, lineHeight: 1 } }, n.icon), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 9, fontWeight: active ? 700 : 500, color, lineHeight: 1.2, textAlign: "center" } }, n.label), active && /* @__PURE__ */ React.createElement("div", { style: { width: 18, height: 3, borderRadius: 2, background: color, marginTop: 1 } }));
+  })));
+}
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
